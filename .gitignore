@@ -8,3 +8,6 @@
 
 # This is a build-step-free static site — there is nothing to ignore
 # besides OS/editor cruft. No node_modules, no dist.
+
+# Personal learning notes — kept local, never published to the repo
+PWA-NOTES.md

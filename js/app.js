@@ -135,51 +135,6 @@
     })();
   }
 
-  // ---------- Rest timer (lives on <body>, survives re-renders) ----------
-  const RestTimer = (() => {
-    let remaining = 0, intervalId = null, el = null;
-    function ensureEl() {
-      if (el) return;
-      el = document.createElement('div');
-      el.id = 'rest-timer';
-      el.hidden = true;
-      document.body.appendChild(el);
-      el.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-rt]');
-        if (!b) return;
-        if (b.dataset.rt === 'cancel') stop();
-        else if (b.dataset.rt === 'add') { remaining += 15; paint(); }
-      });
-    }
-    function paint() {
-      ensureEl();
-      if (remaining <= 0) { el.hidden = true; return; }
-      el.hidden = false;
-      const m = Math.floor(remaining / 60), s = remaining % 60;
-      el.innerHTML =
-        `<span class="rt-label">REST</span>
-         <span class="rt-time">${m}:${String(s).padStart(2, '0')}</span>
-         <button class="rt-btn" data-rt="add">+15</button>
-         <button class="rt-btn" data-rt="cancel">Skip</button>`;
-    }
-    function tick() {
-      remaining--;
-      if (remaining <= 0) { clearInterval(intervalId); intervalId = null; remaining = 0; buzz([0, 120, 60, 120]); beep(); }
-      paint();
-    }
-    function start(sec) {
-      remaining = sec;
-      if (intervalId) clearInterval(intervalId);
-      intervalId = setInterval(tick, 1000);
-      paint();
-    }
-    function stop() {
-      if (intervalId) clearInterval(intervalId);
-      intervalId = null; remaining = 0; paint();
-    }
-    return { start, stop };
-  })();
-
   // ==================================================================
   //  UI atoms
   // ==================================================================
@@ -266,12 +221,6 @@
           <button class="btn primary" data-action="finish-workout">Finish</button>
         </div>
         ${exercisesHtml}
-        <div class="rest-presets">
-          <span class="muted" style="font-size:13px">Rest:</span>
-          <button class="btn small" data-action="rest-start" data-sec="60">1:00</button>
-          <button class="btn small" data-action="rest-start" data-sec="90">1:30</button>
-          <button class="btn small" data-action="rest-start" data-sec="120">2:00</button>
-        </div>
       </div>
 
       <div class="card">
@@ -467,10 +416,9 @@
         const set = active.exercises[+el.dataset.ex].sets[+el.dataset.si];
         set.done = !set.done;
         Store.upsertWorkout(active);
-        if (set.done) { buzz(50); RestTimer.start(90); } // haptic + auto rest timer
+        if (set.done) buzz(50); // haptic feedback on completing a set
         render(); break;
       }
-      case 'rest-start': RestTimer.start(+el.dataset.sec); break;
 
       case 'finish-workout': {
         // Drop empty sets, then mark done.
@@ -480,13 +428,12 @@
         const prs = detectPRs(active);     // check BEFORE marking done doesn't matter — detect skips this id
         active.done = true;
         Store.upsertWorkout(active);
-        RestTimer.stop();
         if (prs.length) showPRCelebration(prs); // celebration navigates to history on close
         else go('history');
         break;
       }
       case 'discard-workout':
-        if (confirm('Discard this workout?')) { Store.deleteWorkout(active.id); RestTimer.stop(); render(); }
+        if (confirm('Discard this workout?')) { Store.deleteWorkout(active.id); render(); }
         break;
 
       // ---- History ----

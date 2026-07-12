@@ -165,29 +165,7 @@ hr.sep { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
 .stat-num { font-size: 22px; font-weight: 800; }
 .stat-lbl { font-size: 12px; color: var(--text-dim); }
 
-/* Rest-timer quick presets inside the active workout */
-.rest-presets { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
-button.btn.small { padding: 8px 12px; font-size: 14px; }
 button.btn.stepper { width: 52px; height: 52px; font-size: 24px; border-radius: 14px; }
-
-/* ------------------------------------------------------------------
-   Floating rest-timer bar (lives on <body>, above the tab bar)
------------------------------------------------------------------- */
-#rest-timer {
-  position: fixed; left: 50%; transform: translateX(-50%);
-  bottom: calc(64px + var(--safe-bottom) + 12px);
-  z-index: 20;
-  display: flex; align-items: center; gap: 10px;
-  background: var(--accent); color: white;
-  padding: 10px 12px 10px 16px; border-radius: 999px;
-  box-shadow: 0 8px 24px rgba(0,0,0,.4);
-}
-.rt-label { font-size: 11px; letter-spacing: 1px; opacity: .85; }
-.rt-time { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 52px; text-align: center; }
-.rt-btn {
-  background: rgba(255,255,255,.2); color: white; border: none;
-  border-radius: 999px; padding: 6px 10px; font: inherit; font-weight: 600; cursor: pointer;
-}
 
 /* ------------------------------------------------------------------
    PR celebration overlay + confetti
