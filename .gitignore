@@ -1,0 +1,10 @@
+# macOS
+.DS_Store
+
+# Editor / tooling
+.claude/
+.vscode/
+*.log
+
+# This is a build-step-free static site — there is nothing to ignore
+# besides OS/editor cruft. No node_modules, no dist.

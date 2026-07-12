@@ -1,0 +1,134 @@
+/* ==================================================================
+   store.js — the data layer ("your database")
+
+   There is no server and no real database. All your data lives in the
+   browser's localStorage, on THIS device. localStorage stores strings,
+   so we JSON.stringify on the way in and JSON.parse on the way out.
+
+   Why localStorage and not IndexedDB?
+   - Workout data is tiny (text + numbers), well under the ~5MB limit.
+   - It's synchronous and dead simple, which is better for learning.
+   - Export/import becomes trivial: it's all just one JSON blob.
+   If you ever outgrow it (photos, thousands of entries), IndexedDB is
+   the next step — but you won't for a workout log.
+
+   Everything is namespaced under "wt." so it can't clash with anything.
+================================================================== */
+const Store = (() => {
+  const KEYS = {
+    workouts: 'wt.workouts',   // array of completed/active workouts
+    exercises: 'wt.exercises', // array of exercise template names
+  };
+
+  // --- low-level read/write helpers ---
+  function read(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback; // corrupt data shouldn't crash the app
+    }
+  }
+  function write(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+  }
+
+  // Tiny unique-id generator (good enough for a personal app).
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  // ---- Exercise templates ----
+  const DEFAULT_EXERCISES = [
+    'Bench Press', 'Squat', 'Deadlift', 'Overhead Press',
+    'Barbell Row', 'Pull-up', 'Bicep Curl', 'Lat Pulldown',
+  ];
+
+  function getExercises() {
+    let list = read(KEYS.exercises, null);
+    if (list === null) {           // first ever run → seed defaults
+      list = [...DEFAULT_EXERCISES];
+      write(KEYS.exercises, list);
+    }
+    return list;
+  }
+  function addExercise(name) {
+    name = name.trim();
+    if (!name) return;
+    const list = getExercises();
+    if (!list.some(e => e.toLowerCase() === name.toLowerCase())) {
+      list.push(name);
+      write(KEYS.exercises, list);
+    }
+  }
+  function removeExercise(name) {
+    write(KEYS.exercises, getExercises().filter(e => e !== name));
+  }
+
+  // ---- Workouts ----
+  // Shape of a workout:
+  // {
+  //   id, date: "2026-07-12", createdAt: <ms>, done: false,
+  //   exercises: [ { name, sets: [ { reps, weight } ] } ]
+  // }
+  function getWorkouts() {
+    return read(KEYS.workouts, []);
+  }
+  function saveWorkouts(list) {
+    write(KEYS.workouts, list);
+  }
+  function getWorkout(id) {
+    return getWorkouts().find(w => w.id === id) || null;
+  }
+  function upsertWorkout(workout) {
+    const list = getWorkouts();
+    const i = list.findIndex(w => w.id === workout.id);
+    if (i >= 0) list[i] = workout; else list.push(workout);
+    saveWorkouts(list);
+    return workout;
+  }
+  function deleteWorkout(id) {
+    saveWorkouts(getWorkouts().filter(w => w.id !== id));
+  }
+
+  // The "active" workout is simply the one not yet marked done.
+  function getActiveWorkout() {
+    return getWorkouts().find(w => !w.done) || null;
+  }
+  function startWorkout() {
+    const now = new Date();
+    const workout = {
+      id: uid(),
+      date: now.toISOString().slice(0, 10), // YYYY-MM-DD
+      createdAt: now.getTime(),
+      done: false,
+      exercises: [],
+    };
+    return upsertWorkout(workout);
+  }
+
+  // ---- Export / Import (your backup, since data is device-only) ----
+  function exportAll() {
+    return JSON.stringify({
+      _app: 'workout-tracker',
+      _version: 1,
+      exportedAt: new Date().toISOString(),
+      exercises: getExercises(),
+      workouts: getWorkouts(),
+    }, null, 2);
+  }
+  function importAll(jsonText) {
+    const data = JSON.parse(jsonText); // throws on bad JSON → caller catches
+    if (!Array.isArray(data.workouts)) throw new Error('No workouts array in file');
+    write(KEYS.workouts, data.workouts);
+    if (Array.isArray(data.exercises)) write(KEYS.exercises, data.exercises);
+  }
+
+  return {
+    getExercises, addExercise, removeExercise,
+    getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
+    getActiveWorkout, startWorkout,
+    exportAll, importAll,
+    uid,
+  };
+})();

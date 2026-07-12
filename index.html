@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <!-- viewport-fit=cover + the CSS safe-area vars = looks right on notched phones -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+
+  <title>Workout Tracker</title>
+  <meta name="description" content="A personal, offline-first workout tracker." />
+
+  <!-- PWA piece #1: link the manifest so the browser knows this is installable -->
+  <link rel="manifest" href="./manifest.json" />
+
+  <!-- theme-color tints the phone's status bar / address bar to match the app -->
+  <meta name="theme-color" content="#0f1115" />
+
+  <!-- iOS doesn't fully read the manifest, so we hint it separately -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Workouts" />
+  <link rel="apple-touch-icon" href="./icons/icon.svg" />
+
+  <link rel="icon" href="./icons/icon.svg" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <!-- App shell: header + a container each view renders into + a bottom tab bar -->
+  <header class="app-header">
+    <h1 id="view-title">Today</h1>
+    <span id="offline-badge" class="badge" hidden>offline</span>
+  </header>
+
+  <main id="app" class="app-main"><!-- views render here --></main>
+
+  <nav class="tabbar">
+    <button class="tab" data-view="today"   aria-label="Today">🏋️<span>Today</span></button>
+    <button class="tab" data-view="history" aria-label="History">📅<span>History</span></button>
+    <button class="tab" data-view="progress" aria-label="Progress">📈<span>Progress</span></button>
+    <button class="tab" data-view="settings" aria-label="Settings">⚙️<span>Settings</span></button>
+  </nav>
+
+  <!-- Load order matters: store defines the data layer app.js relies on -->
+  <script src="./js/store.js"></script>
+  <script src="./js/app.js"></script>
+
+  <!--
+    PWA piece #2: register the service worker.
+    We do this from the page (not inside a module) and use a RELATIVE path
+    so it also works when the app is hosted under a subpath like
+    username.github.io/pwa/  (this trips up a lot of people).
+  -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./service-worker.js')
+          .then(reg => console.log('[app] service worker registered:', reg.scope))
+          .catch(err => console.error('[app] SW registration failed:', err));
+      });
+    }
+  </script>
+</body>
+</html>

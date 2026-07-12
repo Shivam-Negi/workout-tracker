@@ -1,0 +1,26 @@
+{
+  "name": "Workout Tracker",
+  "short_name": "Workouts",
+  "description": "A personal, offline-first workout tracker. No account, no server.",
+
+  "//display": "standalone = launches full-screen like a native app, no browser UI",
+  "display": "standalone",
+  "orientation": "portrait",
+
+  "//paths": "Relative ./ paths so it also works under a subpath like user.github.io/pwa/",
+  "start_url": "./",
+  "scope": "./",
+
+  "background_color": "#0f1115",
+  "theme_color": "#0f1115",
+
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "//purpose": "'any maskable' lets Android crop it into its icon shape safely",
+      "purpose": "any maskable"
+    }
+  ]
+}
