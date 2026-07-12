@@ -34,14 +34,14 @@ icons/icon.svg       app icon
 ```
 
 ## Deploy (GitHub Pages — free, HTTPS)
-1. Create a new repo on GitHub named `pwa` (or anything).
-2. Push this folder to it.
+1. Create a new **empty** repo on GitHub named `workout-tracker`.
+2. Push this folder to it (`git push -u origin main`).
 3. Repo **Settings → Pages → Build and deployment → Deploy from a branch**,
    pick `main` / `root`, Save.
-4. Wait ~1 minute. Live at `https://<username>.github.io/pwa/`.
+4. Wait ~1 minute. Live at `https://<username>.github.io/workout-tracker/`.
 
 Note: all paths in this project are **relative (`./`)** so it works correctly
-under the `/pwa/` subpath that GitHub Pages serves from.
+under the `/workout-tracker/` subpath that GitHub Pages serves from.
 
 ## Updating after deploy
 When you change any cached file, bump `CACHE_VERSION` in `service-worker.js`
