@@ -17,6 +17,8 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
   function fmtDate(iso) {
     const d = new Date(iso + 'T00:00:00');
     return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -32,13 +34,196 @@
     return `${exCount} exercise${exCount !== 1 ? 's' : ''} · ${setCount} set${setCount !== 1 ? 's' : ''} · ${workoutVolume(w).toLocaleString()} vol`;
   }
 
+  // ---------- date / week math (for streaks & weekly goal) ----------
+  // Build the week key from LOCAL date parts to avoid timezone drift.
+  function ymdLocal(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  // Monday-anchored start of the week containing `d`.
+  function startOfWeek(d) {
+    const date = new Date(d);
+    date.setHours(0, 0, 0, 0);
+    const dow = (date.getDay() + 6) % 7; // 0 = Monday
+    date.setDate(date.getDate() - dow);
+    return date;
+  }
+  const weekKey = (dateLike) => ymdLocal(startOfWeek(dateLike));
+
+  const finishedWorkouts = () => Store.getWorkouts().filter(w => w.done);
+
+  // Consecutive weeks (incl. this one) with >=1 finished workout.
+  // If this week has none yet, the streak is still "alive" from last week.
+  function currentStreak() {
+    const weeks = new Set(finishedWorkouts().map(w => weekKey(new Date(w.date + 'T00:00:00'))));
+    const cursor = startOfWeek(new Date());
+    if (!weeks.has(ymdLocal(cursor))) cursor.setDate(cursor.getDate() - 7);
+    let streak = 0;
+    while (weeks.has(ymdLocal(cursor))) { streak++; cursor.setDate(cursor.getDate() - 7); }
+    return streak;
+  }
+  function workoutsThisWeek() {
+    const wk = weekKey(new Date());
+    return finishedWorkouts().filter(w => weekKey(new Date(w.date + 'T00:00:00')) === wk).length;
+  }
+
+  // Personal records: for each exercise, is this workout's best weight
+  // higher than the best from ALL previous finished workouts?
+  function detectPRs(workout) {
+    const prev = {};
+    for (const w of finishedWorkouts()) {
+      if (w.id === workout.id) continue;
+      for (const ex of w.exercises)
+        for (const s of ex.sets)
+          prev[ex.name] = Math.max(prev[ex.name] || 0, s.weight || 0);
+    }
+    const bestNow = {};
+    for (const ex of workout.exercises)
+      for (const s of ex.sets)
+        bestNow[ex.name] = Math.max(bestNow[ex.name] || 0, s.weight || 0);
+    return Object.entries(bestNow)
+      .filter(([name, w]) => w > 0 && w > (prev[name] || 0))
+      .map(([name, weight]) => ({ name, weight }));
+  }
+
+  // ---------- feedback: haptics + beep + confetti ----------
+  function buzz(pattern) {
+    if (navigator.vibrate) navigator.vibrate(pattern || 60);
+  }
+  let audioCtx;
+  function beep() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.connect(g); g.connect(audioCtx.destination);
+      o.type = 'sine'; o.frequency.value = 880;
+      const t = audioCtx.currentTime;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      o.start(t); o.stop(t + 0.4);
+    } catch { /* audio not allowed yet — no problem */ }
+  }
+  function confetti() {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'confetti-canvas';
+    document.body.appendChild(canvas);
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width = window.innerWidth;
+    const H = canvas.height = window.innerHeight;
+    const colors = ['#4f8cff', '#35c98a', '#ffcc4f', '#ff5c5c', '#c14fff'];
+    const pieces = Array.from({ length: 130 }, () => ({
+      x: Math.random() * W, y: -20 - Math.random() * H * 0.4,
+      r: 6 + Math.random() * 7, c: colors[Math.floor(Math.random() * colors.length)],
+      vy: 3 + Math.random() * 4, vx: -2 + Math.random() * 4,
+      rot: Math.random() * 6, vr: -0.2 + Math.random() * 0.4,
+    }));
+    let frames = 0;
+    (function anim() {
+      frames++;
+      ctx.clearRect(0, 0, W, H);
+      for (const p of pieces) {
+        p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        ctx.fillStyle = p.c; ctx.fillRect(-p.r / 2, -p.r / 2, p.r, p.r * 0.6);
+        ctx.restore();
+      }
+      if (frames < 170) requestAnimationFrame(anim); else canvas.remove();
+    })();
+  }
+
+  // ---------- Rest timer (lives on <body>, survives re-renders) ----------
+  const RestTimer = (() => {
+    let remaining = 0, intervalId = null, el = null;
+    function ensureEl() {
+      if (el) return;
+      el = document.createElement('div');
+      el.id = 'rest-timer';
+      el.hidden = true;
+      document.body.appendChild(el);
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-rt]');
+        if (!b) return;
+        if (b.dataset.rt === 'cancel') stop();
+        else if (b.dataset.rt === 'add') { remaining += 15; paint(); }
+      });
+    }
+    function paint() {
+      ensureEl();
+      if (remaining <= 0) { el.hidden = true; return; }
+      el.hidden = false;
+      const m = Math.floor(remaining / 60), s = remaining % 60;
+      el.innerHTML =
+        `<span class="rt-label">REST</span>
+         <span class="rt-time">${m}:${String(s).padStart(2, '0')}</span>
+         <button class="rt-btn" data-rt="add">+15</button>
+         <button class="rt-btn" data-rt="cancel">Skip</button>`;
+    }
+    function tick() {
+      remaining--;
+      if (remaining <= 0) { clearInterval(intervalId); intervalId = null; remaining = 0; buzz([0, 120, 60, 120]); beep(); }
+      paint();
+    }
+    function start(sec) {
+      remaining = sec;
+      if (intervalId) clearInterval(intervalId);
+      intervalId = setInterval(tick, 1000);
+      paint();
+    }
+    function stop() {
+      if (intervalId) clearInterval(intervalId);
+      intervalId = null; remaining = 0; paint();
+    }
+    return { start, stop };
+  })();
+
   // ==================================================================
-  //  VIEW: TODAY  (log workouts)
+  //  UI atoms
+  // ==================================================================
+  function ring(pct) {
+    const r = 42, c = 2 * Math.PI * r, off = c * (1 - clamp(pct, 0, 1));
+    return `<svg class="ring" width="108" height="108" viewBox="0 0 108 108">
+      <circle class="ring-track" cx="54" cy="54" r="${r}"></circle>
+      <circle class="ring-fill" cx="54" cy="54" r="${r}"
+              stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"></circle>
+    </svg>`;
+  }
+
+  function dashboardCard() {
+    const streak = currentStreak();
+    const goal = Store.getSettings().weeklyGoal;
+    const week = workoutsThisWeek();
+    const total = finishedWorkouts().length;
+    const pct = goal ? week / goal : 0;
+    const hit = goal && week >= goal;
+    return `
+      <div class="card dashboard">
+        <div class="ring-wrap ${hit ? 'complete' : ''}">
+          ${ring(pct)}
+          <div class="ring-center">
+            <div class="ring-num">${week}/${goal}</div>
+            <div class="ring-sub">${hit ? 'done! 🎉' : 'this week'}</div>
+          </div>
+        </div>
+        <div class="dash-stats">
+          <div class="stat"><div class="stat-num">🔥 ${streak}</div><div class="stat-lbl">week streak</div></div>
+          <div class="stat"><div class="stat-num">${total}</div><div class="stat-lbl">workouts</div></div>
+        </div>
+      </div>`;
+  }
+
+  // ==================================================================
+  //  VIEW: TODAY  (dashboard + log workouts)
   // ==================================================================
   function todayView() {
     const active = Store.getActiveWorkout();
+    const dash = dashboardCard();
+
     if (!active) {
-      return `
+      return dash + `
         <div class="card center">
           <p class="muted">No workout in progress.</p>
           <button class="btn primary block" data-action="start-workout">Start a workout</button>
@@ -54,12 +239,13 @@
           </div>
           <div class="stack" style="margin-top:10px">
             ${ex.sets.map((set, si) => `
-              <div class="set-row">
+              <div class="set-row ${set.done ? 'done' : ''}">
                 <span class="setno">${si + 1}</span>
                 <input type="number" inputmode="numeric" placeholder="reps"
                        value="${set.reps ?? ''}" data-action="set-input" data-ex="${exIndex}" data-si="${si}" data-field="reps" />
                 <input type="number" inputmode="decimal" placeholder="weight"
                        value="${set.weight ?? ''}" data-action="set-input" data-ex="${exIndex}" data-si="${si}" data-field="weight" />
+                <button class="check ${set.done ? 'on' : ''}" data-action="toggle-set-done" data-ex="${exIndex}" data-si="${si}" aria-label="Mark set done">✓</button>
                 <button class="icon" data-action="remove-set" data-ex="${exIndex}" data-si="${si}" aria-label="Remove set">✕</button>
               </div>`).join('')}
           </div>
@@ -70,7 +256,7 @@
     const chips = Store.getExercises().map(name =>
       `<button class="chip" data-action="add-exercise" data-name="${esc(name)}">${esc(name)}</button>`).join('');
 
-    return `
+    return dash + `
       <div class="card">
         <div class="row spread">
           <div>
@@ -80,6 +266,12 @@
           <button class="btn primary" data-action="finish-workout">Finish</button>
         </div>
         ${exercisesHtml}
+        <div class="rest-presets">
+          <span class="muted" style="font-size:13px">Rest:</span>
+          <button class="btn small" data-action="rest-start" data-sec="60">1:00</button>
+          <button class="btn small" data-action="rest-start" data-sec="90">1:30</button>
+          <button class="btn small" data-action="rest-start" data-sec="120">2:00</button>
+        </div>
       </div>
 
       <div class="card">
@@ -99,7 +291,7 @@
   //  VIEW: HISTORY
   // ==================================================================
   function historyView(expandedId) {
-    const done = Store.getWorkouts().filter(w => w.done).sort((a, b) => b.createdAt - a.createdAt);
+    const done = finishedWorkouts().sort((a, b) => b.createdAt - a.createdAt);
     if (!done.length) {
       return `<div class="empty"><div class="big">📅</div><p>No finished workouts yet.<br/>Log one in the Today tab.</p></div>`;
     }
@@ -129,13 +321,11 @@
   //  VIEW: PROGRESS  (best weight + total volume per exercise)
   // ==================================================================
   function progressView() {
-    const done = Store.getWorkouts().filter(w => w.done);
+    const done = finishedWorkouts();
     if (!done.length) {
       return `<div class="empty"><div class="big">📈</div><p>Finish some workouts to see progress.</p></div>`;
     }
-
-    // Aggregate stats per exercise name across all finished workouts.
-    const stats = {}; // name -> { best, totalVolume, sessions:Set }
+    const stats = {};
     for (const w of done) {
       for (const ex of w.exercises) {
         const s = stats[ex.name] || (stats[ex.name] = { best: 0, volume: 0, sessions: new Set() });
@@ -160,12 +350,23 @@
   }
 
   // ==================================================================
-  //  VIEW: SETTINGS  (templates + export/import + reset)
+  //  VIEW: SETTINGS  (goal + templates + export/import + reset)
   // ==================================================================
   function settingsView() {
+    const goal = Store.getSettings().weeklyGoal;
     const chips = Store.getExercises().map(name => `
       <button class="chip" data-action="delete-template" data-name="${esc(name)}">${esc(name)} ✕</button>`).join('');
     return `
+      <div class="card">
+        <h2>Weekly goal</h2>
+        <p class="muted" style="font-size:13px; margin-top:0">How many workouts you're aiming for each week. Drives the ring on the Today tab.</p>
+        <div class="row" style="justify-content:center; gap:18px">
+          <button class="btn stepper" data-action="goal-dec">−</button>
+          <div class="center"><div style="font-size:32px; font-weight:800">${goal}</div><div class="muted" style="font-size:12px">per week</div></div>
+          <button class="btn stepper" data-action="goal-inc">+</button>
+        </div>
+      </div>
+
       <div class="card">
         <h2>Exercise templates</h2>
         <p class="muted" style="font-size:13px; margin-top:0">Tap a chip to remove it. These show as quick-add buttons in Today.</p>
@@ -211,6 +412,8 @@
     app.innerHTML = html;
     title.textContent = TITLES[currentView];
     tabs.forEach(t => t.classList.toggle('active', t.dataset.view === currentView));
+    // retrigger the fade-in animation on each render
+    app.classList.remove('fade'); void app.offsetWidth; app.classList.add('fade');
     window.scrollTo(0, 0);
   }
 
@@ -234,7 +437,7 @@
       case 'start-workout': Store.startWorkout(); render(); break;
 
       case 'add-exercise': {
-        active.exercises.push({ name: el.dataset.name, sets: [{ reps: '', weight: '' }] });
+        active.exercises.push({ name: el.dataset.name, sets: [{ reps: '', weight: '', done: false }] });
         Store.upsertWorkout(active); render(); break;
       }
       case 'add-new-exercise': {
@@ -242,7 +445,7 @@
         const name = input.value.trim();
         if (!name) return;
         Store.addExercise(name); // remember it as a template too
-        active.exercises.push({ name, sets: [{ reps: '', weight: '' }] });
+        active.exercises.push({ name, sets: [{ reps: '', weight: '', done: false }] });
         Store.upsertWorkout(active); render(); break;
       }
       case 'remove-exercise':
@@ -253,24 +456,37 @@
         const ex = active.exercises[+el.dataset.ex];
         const last = ex.sets[ex.sets.length - 1];
         // Pre-fill the new set with the previous set's values (common in lifting).
-        ex.sets.push(last ? { reps: last.reps, weight: last.weight } : { reps: '', weight: '' });
+        ex.sets.push(last ? { reps: last.reps, weight: last.weight, done: false } : { reps: '', weight: '', done: false });
         Store.upsertWorkout(active); render(); break;
       }
       case 'remove-set': {
         active.exercises[+el.dataset.ex].sets.splice(+el.dataset.si, 1);
         Store.upsertWorkout(active); render(); break;
       }
+      case 'toggle-set-done': {
+        const set = active.exercises[+el.dataset.ex].sets[+el.dataset.si];
+        set.done = !set.done;
+        Store.upsertWorkout(active);
+        if (set.done) { buzz(50); RestTimer.start(90); } // haptic + auto rest timer
+        render(); break;
+      }
+      case 'rest-start': RestTimer.start(+el.dataset.sec); break;
+
       case 'finish-workout': {
         // Drop empty sets, then mark done.
         active.exercises.forEach(ex => ex.sets = ex.sets.filter(s => s.reps || s.weight));
         active.exercises = active.exercises.filter(ex => ex.sets.length);
         if (!active.exercises.length) { alert('Log at least one set before finishing.'); return; }
+        const prs = detectPRs(active);     // check BEFORE marking done doesn't matter — detect skips this id
         active.done = true;
         Store.upsertWorkout(active);
-        go('history'); break;
+        RestTimer.stop();
+        if (prs.length) showPRCelebration(prs); // celebration navigates to history on close
+        else go('history');
+        break;
       }
       case 'discard-workout':
-        if (confirm('Discard this workout?')) { Store.deleteWorkout(active.id); render(); }
+        if (confirm('Discard this workout?')) { Store.deleteWorkout(active.id); RestTimer.stop(); render(); }
         break;
 
       // ---- History ----
@@ -285,6 +501,8 @@
         break;
 
       // ---- Settings ----
+      case 'goal-inc': Store.setSetting('weeklyGoal', clamp(Store.getSettings().weeklyGoal + 1, 1, 14)); render(); break;
+      case 'goal-dec': Store.setSetting('weeklyGoal', clamp(Store.getSettings().weeklyGoal - 1, 1, 14)); render(); break;
       case 'add-template': {
         const input = document.getElementById('new-template');
         Store.addExercise(input.value); render(); break;
@@ -308,10 +526,32 @@
     const active = Store.getActiveWorkout();
     if (!active) return;
     const set = active.exercises[+el.dataset.ex].sets[+el.dataset.si];
-    const val = el.value === '' ? '' : Number(el.value);
-    set[el.dataset.field] = val;
+    set[el.dataset.field] = el.value === '' ? '' : Number(el.value);
     Store.upsertWorkout(active); // note: we do NOT re-render, so the field keeps focus
   });
+
+  // ---------- PR celebration ----------
+  function showPRCelebration(prs) {
+    buzz([0, 80, 40, 80, 40, 140]); beep(); confetti();
+    const overlay = document.createElement('div');
+    overlay.className = 'overlay';
+    overlay.innerHTML = `
+      <div class="pr-card">
+        <div class="pr-emoji">🏆</div>
+        <h2>New Personal Record${prs.length > 1 ? 's' : ''}!</h2>
+        <div class="pr-list">
+          ${prs.map(p => `<div class="pr-line"><strong>${esc(p.name)}</strong><span>${p.weight}</span></div>`).join('')}
+        </div>
+        <button class="btn primary block" data-close-pr>Let's go 💪</button>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', (e) => {
+      if (e.target.closest('[data-close-pr]') || e.target === overlay) {
+        overlay.remove();
+        go('history');
+      }
+    });
+  }
 
   // ---------- Export / Import wiring ----------
   function exportData() {
@@ -319,7 +559,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `workouts-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `workouts-${ymdLocal(new Date())}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -345,7 +585,7 @@
     input.click();
   }
 
-  // ---------- Offline badge (uses the browser's online/offline events) ----------
+  // ---------- Offline badge ----------
   const offlineBadge = document.getElementById('offline-badge');
   function updateOnline() { offlineBadge.hidden = navigator.onLine; }
   window.addEventListener('online', updateOnline);

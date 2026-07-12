@@ -18,6 +18,7 @@ const Store = (() => {
   const KEYS = {
     workouts: 'wt.workouts',   // array of completed/active workouts
     exercises: 'wt.exercises', // array of exercise template names
+    settings: 'wt.settings',   // app preferences (e.g. weekly goal)
   };
 
   // --- low-level read/write helpers ---
@@ -107,6 +108,18 @@ const Store = (() => {
     return upsertWorkout(workout);
   }
 
+  // ---- Settings ----
+  const DEFAULT_SETTINGS = { weeklyGoal: 4 }; // target workouts per week
+  function getSettings() {
+    return { ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) };
+  }
+  function setSetting(key, value) {
+    const s = getSettings();
+    s[key] = value;
+    write(KEYS.settings, s);
+    return s;
+  }
+
   // ---- Export / Import (your backup, since data is device-only) ----
   function exportAll() {
     return JSON.stringify({
@@ -115,6 +128,7 @@ const Store = (() => {
       exportedAt: new Date().toISOString(),
       exercises: getExercises(),
       workouts: getWorkouts(),
+      settings: getSettings(),
     }, null, 2);
   }
   function importAll(jsonText) {
@@ -122,12 +136,14 @@ const Store = (() => {
     if (!Array.isArray(data.workouts)) throw new Error('No workouts array in file');
     write(KEYS.workouts, data.workouts);
     if (Array.isArray(data.exercises)) write(KEYS.exercises, data.exercises);
+    if (data.settings && typeof data.settings === 'object') write(KEYS.settings, data.settings);
   }
 
   return {
     getExercises, addExercise, removeExercise,
     getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
     getActiveWorkout, startWorkout,
+    getSettings, setSetting,
     exportAll, importAll,
     uid,
   };
