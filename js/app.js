@@ -267,35 +267,78 @@
   // ==================================================================
   //  VIEW: HISTORY
   // ==================================================================
-  function historyView(expandedId) {
-    const done = finishedWorkouts().sort((a, b) => b.createdAt - a.createdAt);
-    if (!done.length) {
-      return `<div class="empty"><div class="big">📅</div><p>No finished workouts yet.<br/>Log one in the Today tab.</p></div>`;
+  function historyView() {
+    const done = finishedWorkouts();
+
+    // Group workouts by their date (YYYY-MM-DD). A day can hold more than one.
+    const byDate = {};
+    for (const w of done) (byDate[w.date] ||= []).push(w);
+
+    // First time in: land on the current month.
+    if (calYear == null) { const t = new Date(); calYear = t.getFullYear(); calMonth = t.getMonth(); }
+
+    const first = new Date(calYear, calMonth, 1);
+    const monthName = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const leadingBlanks = (first.getDay() + 6) % 7; // Monday-first grid offset
+    const todayStr = ymdLocal(new Date());
+
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+      .map(d => `<div class="cal-wd">${d}</div>`).join('');
+
+    const cells = [];
+    for (let i = 0; i < leadingBlanks; i++) cells.push('<div class="cal-cell empty"></div>');
+    for (let d = 1; d <= daysInMonth; d++) {
+      const ds = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const cls = ['cal-cell'];
+      if (byDate[ds]) cls.push('has');
+      if (ds === todayStr) cls.push('today');
+      if (ds === selectedDate) cls.push('selected');
+      cells.push(
+        `<button class="${cls.join(' ')}" data-action="select-day" data-date="${ds}">
+           <span class="cal-num">${d}</span>${byDate[ds] ? '<span class="cal-dot"></span>' : ''}
+         </button>`);
     }
-    return done.map(w => {
-      const open = w.id === expandedId;
-      const detail = open ? `
-        <div style="margin-top:12px">
-          ${w.exercises.map(ex => `
-            <div class="exercise-block">
-              <strong>${esc(ex.name)}</strong>
-              <div class="muted" style="font-size:13px; margin-top:4px">
-                ${ex.sets.map((s, i) => `${i + 1}: ${s.reps || 0}×${s.weight || 0}`).join(' &nbsp; ') || 'no sets'}
-              </div>
-            </div>`).join('')}
-          <div class="row" style="gap:10px; margin-top:14px">
-            <button class="btn block" data-action="edit-workout" data-id="${w.id}">✏️ Edit</button>
-            <button class="btn danger ghost block" data-action="delete-workout" data-id="${w.id}">Delete</button>
-          </div>
-        </div>` : '';
-      const sub = (w.name && w.name.trim()) ? `${fmtDate(w.date)} · ${workoutSummary(w)}` : workoutSummary(w);
-      return `
-        <div class="card history-item" data-action="toggle-history" data-id="${w.id}">
-          <div class="date">${esc(workoutTitle(w))}</div>
-          <div class="summary">${sub}</div>
-          ${detail}
-        </div>`;
-    }).join('');
+
+    const calendar = `
+      <div class="card">
+        <div class="cal-head">
+          <button class="icon big" data-action="cal-prev" aria-label="Previous month">‹</button>
+          <strong>${monthName}</strong>
+          <button class="icon big" data-action="cal-next" aria-label="Next month">›</button>
+        </div>
+        <div class="cal-grid">${weekdays}${cells.join('')}</div>
+      </div>`;
+
+    // ---- Detail panel for the selected day ----
+    let detail;
+    if (selectedDate) {
+      const list = byDate[selectedDate] || [];
+      detail = list.length
+        ? list.map(w => `
+          <div class="card">
+            <div class="date">${esc(workoutTitle(w))}</div>
+            <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}</div>
+            ${w.exercises.map(ex => `
+              <div class="exercise-block">
+                <strong>${esc(ex.name)}</strong>
+                <div class="muted" style="font-size:13px; margin-top:4px">
+                  ${ex.sets.map((s, i) => `${i + 1}: ${s.reps || 0}×${s.weight || 0}`).join(' &nbsp; ') || 'no sets'}
+                </div>
+              </div>`).join('')}
+            <div class="row" style="gap:10px; margin-top:14px">
+              <button class="btn block" data-action="edit-workout" data-id="${w.id}">✏️ Edit</button>
+              <button class="btn danger ghost block" data-action="delete-workout" data-id="${w.id}">Delete</button>
+            </div>
+          </div>`).join('')
+        : `<div class="card center muted">No workout on ${fmtDate(selectedDate)}. Rest day 😴</div>`;
+    } else if (!done.length) {
+      detail = `<div class="empty"><div class="big">📅</div><p>No finished workouts yet.<br/>Log one in the Today tab.</p></div>`;
+    } else {
+      detail = `<p class="muted center" style="font-size:13px">Tap a highlighted day to see its workout.</p>`;
+    }
+
+    return calendar + detail;
   }
 
   // ==================================================================
@@ -378,8 +421,9 @@
   //  RENDER + ROUTING
   // ==================================================================
   const TITLES = { today: 'Today', history: 'History', progress: 'Progress', settings: 'Settings', edit: 'Edit workout' };
-  let historyExpanded = null;
-  let editingId = null; // id of the past workout being edited (null = editing the active one)
+  let editingId = null;            // id of the past workout being edited (null = editing the active one)
+  let calYear = null, calMonth = null; // month currently shown in the History calendar
+  let selectedDate = null;         // YYYY-MM-DD tapped in the calendar (null = none)
 
   // The workout the editor handlers act on: the one being edited, else the active one.
   function editableWorkout() {
@@ -389,7 +433,7 @@
   function render() {
     let html;
     switch (currentView) {
-      case 'history': html = historyView(historyExpanded); break;
+      case 'history': html = historyView(); break;
       case 'progress': html = progressView(); break;
       case 'settings': html = settingsView(); break;
       case 'edit': html = editView(); break;
@@ -495,18 +539,22 @@
         break;
       }
 
-      // ---- History ----
-      case 'toggle-history': {
-        const id = el.dataset.id;
-        historyExpanded = historyExpanded === id ? null : id;
+      // ---- History (calendar) ----
+      case 'select-day':
+        // Toggle: tapping the selected day again clears the detail panel.
+        selectedDate = (selectedDate === el.dataset.date) ? null : el.dataset.date;
         render(); break;
-      }
+      case 'cal-prev':
+        calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; }
+        selectedDate = null; render(); break;
+      case 'cal-next':
+        calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; }
+        selectedDate = null; render(); break;
       case 'delete-workout':
         e.stopPropagation();
         if (confirm('Delete this workout permanently?')) {
           const id = el.dataset.id;
           Store.deleteWorkout(id);
-          historyExpanded = null;
           if (editingId === id) go('history'); // was deleting from the Edit view
           else render();
         }

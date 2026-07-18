@@ -175,6 +175,27 @@ hr.sep { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
 button.btn.stepper { width: 52px; height: 52px; font-size: 24px; border-radius: 14px; }
 
 /* ------------------------------------------------------------------
+   History calendar
+------------------------------------------------------------------ */
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.cal-head strong { font-size: 16px; }
+.icon.big { font-size: 26px; padding: 2px 12px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.cal-wd { text-align: center; font-size: 11px; color: var(--text-dim); padding-bottom: 4px; }
+.cal-cell {
+  position: relative; aspect-ratio: 1; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--surface-2); border: 1px solid transparent; border-radius: 10px;
+  color: var(--text); font-size: 14px; cursor: pointer;
+}
+.cal-cell.empty { background: transparent; cursor: default; }
+.cal-cell.has { background: color-mix(in srgb, var(--accent) 22%, var(--surface-2)); font-weight: 700; }
+.cal-cell.today { border-color: var(--accent); }
+.cal-cell.selected { background: var(--accent); color: #fff; }
+.cal-dot { position: absolute; bottom: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.cal-cell.selected .cal-dot { background: #fff; }
+
+/* ------------------------------------------------------------------
    PR celebration overlay + confetti
 ------------------------------------------------------------------ */
 .confetti-canvas {
