@@ -64,16 +64,6 @@
 
   const finishedWorkouts = () => Store.getWorkouts().filter(w => w.done);
 
-  // Consecutive weeks (incl. this one) with >=1 finished workout.
-  // If this week has none yet, the streak is still "alive" from last week.
-  function currentStreak() {
-    const weeks = new Set(finishedWorkouts().map(w => weekKey(new Date(w.date + 'T00:00:00'))));
-    const cursor = startOfWeek(new Date());
-    if (!weeks.has(ymdLocal(cursor))) cursor.setDate(cursor.getDate() - 7);
-    let streak = 0;
-    while (weeks.has(ymdLocal(cursor))) { streak++; cursor.setDate(cursor.getDate() - 7); }
-    return streak;
-  }
   function workoutsThisWeek() {
     const wk = weekKey(new Date());
     return finishedWorkouts().filter(w => weekKey(new Date(w.date + 'T00:00:00')) === wk).length;
@@ -158,7 +148,6 @@
   }
 
   function dashboardCard() {
-    const streak = currentStreak();
     const goal = Store.getSettings().weeklyGoal;
     const week = workoutsThisWeek();
     const total = finishedWorkouts().length;
@@ -174,8 +163,7 @@
           </div>
         </div>
         <div class="dash-stats">
-          <div class="stat"><div class="stat-num">🔥 ${streak}</div><div class="stat-lbl">week streak</div></div>
-          <div class="stat"><div class="stat-num">${total}</div><div class="stat-lbl">workouts</div></div>
+          <div class="stat"><div class="stat-num">${total}</div><div class="stat-lbl">total workouts</div></div>
         </div>
       </div>`;
   }
