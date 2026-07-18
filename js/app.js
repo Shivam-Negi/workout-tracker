@@ -31,6 +31,19 @@
   // Display title: the user's name if given, otherwise the formatted date.
   const workoutTitle = (w) => (w.name && w.name.trim()) ? w.name.trim() : fmtDate(w.date);
 
+  // Motivational copy for empty FUTURE days. Deterministic per date so it
+  // doesn't flicker on every re-render.
+  const FUTURE_MSGS = [
+    'A blank canvas. Show up and fill it. 💪',
+    'Future you is built by what you do next. 🔥',
+    'This day is yours to earn — plan the work. 🎯',
+    'No reps logged yet, but it\'s all upside. 🚀',
+    'Streaks are just days like this, strung together. ⛓️',
+    'The best time to train is already on the calendar. 📆',
+    'Rest is earned. So is progress. Choose. 😤',
+  ];
+  const futureMessage = (dateStr) => FUTURE_MSGS[Number(dateStr.slice(-2)) % FUTURE_MSGS.length];
+
   // ---------- date / week math (for streaks & weekly goal) ----------
   // Build the week key from LOCAL date parts to avoid timezone drift.
   function ymdLocal(date) {
@@ -221,6 +234,23 @@
     const dash = dashboardCard();
 
     if (!active) {
+      // Enforce one workout per day: if today is already logged, offer to edit
+      // it instead of letting the user start a second, separate workout.
+      const todayStr = ymdLocal(new Date());
+      const todayDone = finishedWorkouts().find(w => w.date === todayStr && w.exercises.length);
+      if (todayDone) {
+        return dash + `
+          <div class="card">
+            <div class="row spread">
+              <div>
+                <div style="font-weight:700">${esc(workoutTitle(todayDone))} ✅</div>
+                <div class="muted" style="font-size:13px; margin-top:2px">Today's workout is logged · ${workoutSummary(todayDone)}</div>
+              </div>
+            </div>
+            <button class="btn primary block" style="margin-top:14px" data-action="edit-workout" data-id="${todayDone.id}">✏️ Edit today's workout</button>
+            <button class="btn danger ghost block" style="margin-top:10px" data-action="delete-workout" data-id="${todayDone.id}">Delete today's workout</button>
+          </div>`;
+      }
       return dash + `
         <div class="card center">
           <p class="muted">No workout in progress.</p>
@@ -268,6 +298,10 @@
   //  VIEW: HISTORY
   // ==================================================================
   function historyView() {
+    // Prune abandoned empty finished workouts (e.g. an "add on this day" that
+    // was opened but never filled in). Safe here: a workout mid-edit lives in
+    // the Edit view, never in this list.
+    Store.getWorkouts().forEach(w => { if (w.done && !w.exercises.length) Store.deleteWorkout(w.id); });
     const done = finishedWorkouts();
 
     // Group workouts by their date (YYYY-MM-DD). A day can hold more than one.
@@ -331,7 +365,18 @@
               <button class="btn danger ghost block" data-action="delete-workout" data-id="${w.id}">Delete</button>
             </div>
           </div>`).join('')
-        : `<div class="card center muted">No workout on ${fmtDate(selectedDate)}. Rest day 😴</div>`;
+        : (selectedDate > todayStr
+            // Future day → motivational, no logging (you can't train the future yet)
+            ? `<div class="card center">
+                 <div style="font-size:34px">🗓️</div>
+                 <p class="muted" style="margin:6px 0 2px">${fmtDate(selectedDate)}</p>
+                 <p style="font-weight:600; margin:0">${futureMessage(selectedDate)}</p>
+               </div>`
+            // Past/today empty day → let the user backfill a workout
+            : `<div class="card center">
+                 <p class="muted" style="margin-top:0">No workout logged on ${fmtDate(selectedDate)}.</p>
+                 <button class="btn primary block" data-action="add-on-day" data-date="${selectedDate}">+ Add a workout for this day</button>
+               </div>`);
     } else if (!done.length) {
       detail = `<div class="empty"><div class="big">📅</div><p>No finished workouts yet.<br/>Log one in the Today tab.</p></div>`;
     } else {
@@ -422,6 +467,7 @@
   // ==================================================================
   const TITLES = { today: 'Today', history: 'History', progress: 'Progress', settings: 'Settings', edit: 'Edit workout' };
   let editingId = null;            // id of the past workout being edited (null = editing the active one)
+  let editReturn = 'history';      // which view to return to after editing (Today or History)
   let calYear = null, calMonth = null; // month currently shown in the History calendar
   let selectedDate = null;         // YYYY-MM-DD tapped in the calendar (null = none)
 
@@ -524,9 +570,18 @@
       // ---- Edit past workout ----
       case 'edit-workout':
         e.stopPropagation();
+        editReturn = currentView === 'today' ? 'today' : 'history'; // come back here after
         editingId = el.dataset.id;
         go('edit');
         break;
+      case 'add-on-day': {
+        // Backfill a workout on a past/empty day, then open it in the editor.
+        const w = Store.startWorkoutOn(el.dataset.date);
+        editReturn = 'history';
+        editingId = w.id;
+        go('edit');
+        break;
+      }
       case 'finish-edit': {
         // Tidy up empty rows on the way out; drop the workout if fully emptied.
         const w = editableWorkout();
@@ -535,7 +590,7 @@
           w.exercises = w.exercises.filter(ex => ex.sets.length);
           if (w.exercises.length) Store.upsertWorkout(w); else Store.deleteWorkout(w.id);
         }
-        go('history');
+        go(editReturn);
         break;
       }
 
@@ -555,7 +610,7 @@
         if (confirm('Delete this workout permanently?')) {
           const id = el.dataset.id;
           Store.deleteWorkout(id);
-          if (editingId === id) go('history'); // was deleting from the Edit view
+          if (editingId === id) go(editReturn); // was deleting from the Edit view
           else render();
         }
         break;
@@ -663,5 +718,8 @@
   updateOnline();
 
   // ---------- boot ----------
+  // Clean up any empty finished workouts left over from an abandoned backfill,
+  // so stats/streaks and the "today logged" check stay accurate.
+  Store.getWorkouts().forEach(w => { if (w.done && !w.exercises.length) Store.deleteWorkout(w.id); });
   render();
 })();

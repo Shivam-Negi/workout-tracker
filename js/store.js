@@ -111,6 +111,20 @@ const Store = (() => {
     };
     return upsertWorkout(workout);
   }
+  // Backfill a workout on a specific past date. It's created already-finished
+  // (done: true) so it doesn't hijack the Today tab, and empty so the editor
+  // can fill it in (an abandoned empty one is pruned later).
+  function startWorkoutOn(dateStr) {
+    const workout = {
+      id: uid(),
+      name: '',
+      date: dateStr,       // YYYY-MM-DD
+      createdAt: Date.now(),
+      done: true,
+      exercises: [],
+    };
+    return upsertWorkout(workout);
+  }
 
   // ---- Settings ----
   const DEFAULT_SETTINGS = { weeklyGoal: 4 }; // target workouts per week
@@ -146,7 +160,7 @@ const Store = (() => {
   return {
     getExercises, addExercise, removeExercise,
     getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
-    getActiveWorkout, startWorkout,
+    getActiveWorkout, startWorkout, startWorkoutOn,
     getSettings, setSetting,
     exportAll, importAll,
     uid,
