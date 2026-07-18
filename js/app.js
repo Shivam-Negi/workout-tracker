@@ -166,6 +166,52 @@
   }
 
   // ==================================================================
+  //  SHARED EDITOR  — the editable exercise/set list.
+  //  Used by BOTH the Today (active) view and the Edit-past-workout
+  //  view, so logging and editing feel identical. All the data-action
+  //  handlers operate on editableWorkout() (active OR the one being
+  //  edited), so this markup doesn't care which workout it's editing.
+  // ==================================================================
+  function exerciseBlocks(workout) {
+    if (!workout.exercises.length) return `<p class="muted">Add an exercise below to begin.</p>`;
+    return workout.exercises.map((ex, exIndex) => `
+      <div class="exercise-block">
+        <div class="row spread">
+          <strong>${esc(ex.name)}</strong>
+          <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
+        </div>
+        <div class="stack" style="margin-top:10px">
+          ${ex.sets.map((set, si) => `
+            <div class="set-row ${set.done ? 'done' : ''}">
+              <span class="setno">${si + 1}</span>
+              <input type="number" inputmode="numeric" placeholder="reps"
+                     value="${set.reps ?? ''}" data-action="set-input" data-ex="${exIndex}" data-si="${si}" data-field="reps" />
+              <input type="number" inputmode="decimal" placeholder="weight"
+                     value="${set.weight ?? ''}" data-action="set-input" data-ex="${exIndex}" data-si="${si}" data-field="weight" />
+              <button class="check ${set.done ? 'on' : ''}" data-action="toggle-set-done" data-ex="${exIndex}" data-si="${si}" aria-label="Mark set done">✓</button>
+              <button class="icon" data-action="remove-set" data-ex="${exIndex}" data-si="${si}" aria-label="Remove set">✕</button>
+            </div>`).join('')}
+        </div>
+        <button class="btn ghost block" style="margin-top:10px" data-action="add-set" data-ex="${exIndex}">+ Add set</button>
+      </div>`).join('');
+  }
+
+  function addExerciseCard() {
+    const chips = Store.getExercises().map(name =>
+      `<button class="chip" data-action="add-exercise" data-name="${esc(name)}">${esc(name)}</button>`).join('');
+    return `
+      <div class="card">
+        <h2>Add exercise</h2>
+        <div class="chips">${chips}</div>
+        <hr class="sep" />
+        <div class="row">
+          <input id="new-ex-name" placeholder="Or type a new exercise…" />
+          <button class="btn" data-action="add-new-exercise">Add</button>
+        </div>
+      </div>`;
+  }
+
+  // ==================================================================
   //  VIEW: TODAY  (dashboard + log workouts)
   // ==================================================================
   function todayView() {
@@ -180,32 +226,6 @@
         </div>`;
     }
 
-    const exercisesHtml = active.exercises.length
-      ? active.exercises.map((ex, exIndex) => `
-        <div class="exercise-block">
-          <div class="row spread">
-            <strong>${esc(ex.name)}</strong>
-            <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
-          </div>
-          <div class="stack" style="margin-top:10px">
-            ${ex.sets.map((set, si) => `
-              <div class="set-row ${set.done ? 'done' : ''}">
-                <span class="setno">${si + 1}</span>
-                <input type="number" inputmode="numeric" placeholder="reps"
-                       value="${set.reps ?? ''}" data-action="set-input" data-ex="${exIndex}" data-si="${si}" data-field="reps" />
-                <input type="number" inputmode="decimal" placeholder="weight"
-                       value="${set.weight ?? ''}" data-action="set-input" data-ex="${exIndex}" data-si="${si}" data-field="weight" />
-                <button class="check ${set.done ? 'on' : ''}" data-action="toggle-set-done" data-ex="${exIndex}" data-si="${si}" aria-label="Mark set done">✓</button>
-                <button class="icon" data-action="remove-set" data-ex="${exIndex}" data-si="${si}" aria-label="Remove set">✕</button>
-              </div>`).join('')}
-          </div>
-          <button class="btn ghost block" style="margin-top:10px" data-action="add-set" data-ex="${exIndex}">+ Add set</button>
-        </div>`).join('')
-      : `<p class="muted">Add an exercise below to begin.</p>`;
-
-    const chips = Store.getExercises().map(name =>
-      `<button class="chip" data-action="add-exercise" data-name="${esc(name)}">${esc(name)}</button>`).join('');
-
     return dash + `
       <div class="card">
         <div class="row spread">
@@ -215,20 +235,27 @@
           </div>
           <button class="btn primary" data-action="finish-workout">Finish</button>
         </div>
-        ${exercisesHtml}
+        ${exerciseBlocks(active)}
       </div>
-
-      <div class="card">
-        <h2>Add exercise</h2>
-        <div class="chips">${chips}</div>
-        <hr class="sep" />
-        <div class="row">
-          <input id="new-ex-name" placeholder="Or type a new exercise…" />
-          <button class="btn" data-action="add-new-exercise">Add</button>
-        </div>
-      </div>
-
+      ${addExerciseCard()}
       <button class="btn danger ghost block" data-action="discard-workout">Discard workout</button>`;
+  }
+
+  // ==================================================================
+  //  VIEW: EDIT  (edit a past, finished workout)
+  // ==================================================================
+  function editView() {
+    const w = editingId ? Store.getWorkout(editingId) : null;
+    if (!w) return `<div class="empty"><p>Workout not found.</p></div>`;
+    return `
+      <button class="btn ghost" data-action="finish-edit" style="margin-bottom:12px">‹ Done editing</button>
+      <div class="card">
+        <label>Date</label>
+        <input type="date" value="${w.date}" data-action="edit-date" style="margin-bottom:6px" />
+        ${exerciseBlocks(w)}
+      </div>
+      ${addExerciseCard()}
+      <button class="btn danger ghost block" data-action="delete-workout" data-id="${w.id}">Delete this workout</button>`;
   }
 
   // ==================================================================
@@ -250,7 +277,10 @@
                 ${ex.sets.map((s, i) => `${i + 1}: ${s.reps || 0}×${s.weight || 0}`).join(' &nbsp; ') || 'no sets'}
               </div>
             </div>`).join('')}
-          <button class="btn danger ghost block" style="margin-top:12px" data-action="delete-workout" data-id="${w.id}">Delete this workout</button>
+          <div class="row" style="gap:10px; margin-top:14px">
+            <button class="btn block" data-action="edit-workout" data-id="${w.id}">✏️ Edit</button>
+            <button class="btn danger ghost block" data-action="delete-workout" data-id="${w.id}">Delete</button>
+          </div>
         </div>` : '';
       return `
         <div class="card history-item" data-action="toggle-history" data-id="${w.id}">
@@ -340,8 +370,14 @@
   // ==================================================================
   //  RENDER + ROUTING
   // ==================================================================
-  const TITLES = { today: 'Today', history: 'History', progress: 'Progress', settings: 'Settings' };
+  const TITLES = { today: 'Today', history: 'History', progress: 'Progress', settings: 'Settings', edit: 'Edit workout' };
   let historyExpanded = null;
+  let editingId = null; // id of the past workout being edited (null = editing the active one)
+
+  // The workout the editor handlers act on: the one being edited, else the active one.
+  function editableWorkout() {
+    return editingId ? Store.getWorkout(editingId) : Store.getActiveWorkout();
+  }
 
   function render() {
     let html;
@@ -349,6 +385,7 @@
       case 'history': html = historyView(historyExpanded); break;
       case 'progress': html = progressView(); break;
       case 'settings': html = settingsView(); break;
+      case 'edit': html = editView(); break;
       default: html = todayView();
     }
     app.innerHTML = html;
@@ -359,7 +396,8 @@
     window.scrollTo(0, 0);
   }
 
-  function go(view) { currentView = view; render(); }
+  // Leaving the edit view (via tab or navigation) always clears the edit target.
+  function go(view) { if (view !== 'edit') editingId = null; currentView = view; render(); }
 
   tabs.forEach(t => t.addEventListener('click', () => go(t.dataset.view)));
 
@@ -372,62 +410,83 @@
     const el = e.target.closest('[data-action]');
     if (!el) return;
     const { action } = el.dataset;
-    const active = Store.getActiveWorkout();
+    // The editor actions below act on whichever workout is being edited
+    // (the active one in Today, or a past one in the Edit view).
+    const editable = editableWorkout();
 
     switch (action) {
       // ---- Today ----
       case 'start-workout': Store.startWorkout(); render(); break;
 
+      // ---- Shared editor actions (Today + Edit) ----
       case 'add-exercise': {
-        active.exercises.push({ name: el.dataset.name, sets: [{ reps: '', weight: '', done: false }] });
-        Store.upsertWorkout(active); render(); break;
+        editable.exercises.push({ name: el.dataset.name, sets: [{ reps: '', weight: '', done: false }] });
+        Store.upsertWorkout(editable); render(); break;
       }
       case 'add-new-exercise': {
         const input = document.getElementById('new-ex-name');
         const name = input.value.trim();
         if (!name) return;
         Store.addExercise(name); // remember it as a template too
-        active.exercises.push({ name, sets: [{ reps: '', weight: '', done: false }] });
-        Store.upsertWorkout(active); render(); break;
+        editable.exercises.push({ name, sets: [{ reps: '', weight: '', done: false }] });
+        Store.upsertWorkout(editable); render(); break;
       }
       case 'remove-exercise':
-        active.exercises.splice(+el.dataset.ex, 1);
-        Store.upsertWorkout(active); render(); break;
+        editable.exercises.splice(+el.dataset.ex, 1);
+        Store.upsertWorkout(editable); render(); break;
 
       case 'add-set': {
-        const ex = active.exercises[+el.dataset.ex];
+        const ex = editable.exercises[+el.dataset.ex];
         const last = ex.sets[ex.sets.length - 1];
         // Pre-fill the new set with the previous set's values (common in lifting).
         ex.sets.push(last ? { reps: last.reps, weight: last.weight, done: false } : { reps: '', weight: '', done: false });
-        Store.upsertWorkout(active); render(); break;
+        Store.upsertWorkout(editable); render(); break;
       }
       case 'remove-set': {
-        active.exercises[+el.dataset.ex].sets.splice(+el.dataset.si, 1);
-        Store.upsertWorkout(active); render(); break;
+        editable.exercises[+el.dataset.ex].sets.splice(+el.dataset.si, 1);
+        Store.upsertWorkout(editable); render(); break;
       }
       case 'toggle-set-done': {
-        const set = active.exercises[+el.dataset.ex].sets[+el.dataset.si];
+        const set = editable.exercises[+el.dataset.ex].sets[+el.dataset.si];
         set.done = !set.done;
-        Store.upsertWorkout(active);
+        Store.upsertWorkout(editable);
         if (set.done) buzz(50); // haptic feedback on completing a set
         render(); break;
       }
 
       case 'finish-workout': {
         // Drop empty sets, then mark done.
-        active.exercises.forEach(ex => ex.sets = ex.sets.filter(s => s.reps || s.weight));
-        active.exercises = active.exercises.filter(ex => ex.sets.length);
-        if (!active.exercises.length) { alert('Log at least one set before finishing.'); return; }
-        const prs = detectPRs(active);     // check BEFORE marking done doesn't matter — detect skips this id
-        active.done = true;
-        Store.upsertWorkout(active);
+        editable.exercises.forEach(ex => ex.sets = ex.sets.filter(s => s.reps || s.weight));
+        editable.exercises = editable.exercises.filter(ex => ex.sets.length);
+        if (!editable.exercises.length) { alert('Log at least one set before finishing.'); return; }
+        const prs = detectPRs(editable);
+        editable.done = true;
+        Store.upsertWorkout(editable);
         if (prs.length) showPRCelebration(prs); // celebration navigates to history on close
         else go('history');
         break;
       }
       case 'discard-workout':
-        if (confirm('Discard this workout?')) { Store.deleteWorkout(active.id); render(); }
+        if (confirm('Discard this workout?')) { Store.deleteWorkout(editable.id); render(); }
         break;
+
+      // ---- Edit past workout ----
+      case 'edit-workout':
+        e.stopPropagation();
+        editingId = el.dataset.id;
+        go('edit');
+        break;
+      case 'finish-edit': {
+        // Tidy up empty rows on the way out; drop the workout if fully emptied.
+        const w = editableWorkout();
+        if (w) {
+          w.exercises.forEach(ex => ex.sets = ex.sets.filter(s => s.reps || s.weight));
+          w.exercises = w.exercises.filter(ex => ex.sets.length);
+          if (w.exercises.length) Store.upsertWorkout(w); else Store.deleteWorkout(w.id);
+        }
+        go('history');
+        break;
+      }
 
       // ---- History ----
       case 'toggle-history': {
@@ -437,7 +496,13 @@
       }
       case 'delete-workout':
         e.stopPropagation();
-        if (confirm('Delete this workout permanently?')) { Store.deleteWorkout(el.dataset.id); historyExpanded = null; render(); }
+        if (confirm('Delete this workout permanently?')) {
+          const id = el.dataset.id;
+          Store.deleteWorkout(id);
+          historyExpanded = null;
+          if (editingId === id) go('history'); // was deleting from the Edit view
+          else render();
+        }
         break;
 
       // ---- Settings ----
@@ -459,15 +524,22 @@
     }
   });
 
-  // Save set inputs as the user types (event delegation for inputs).
+  // Save inputs as the user types (event delegation). We do NOT re-render
+  // here, so the field keeps focus while typing.
   app.addEventListener('input', (e) => {
-    const el = e.target.closest('[data-action="set-input"]');
+    const el = e.target.closest('[data-action]');
     if (!el) return;
-    const active = Store.getActiveWorkout();
-    if (!active) return;
-    const set = active.exercises[+el.dataset.ex].sets[+el.dataset.si];
-    set[el.dataset.field] = el.value === '' ? '' : Number(el.value);
-    Store.upsertWorkout(active); // note: we do NOT re-render, so the field keeps focus
+    const w = editableWorkout();
+    if (!w) return;
+
+    if (el.dataset.action === 'set-input') {
+      const set = w.exercises[+el.dataset.ex].sets[+el.dataset.si];
+      set[el.dataset.field] = el.value === '' ? '' : Number(el.value);
+      Store.upsertWorkout(w);
+    } else if (el.dataset.action === 'edit-date' && el.value) {
+      w.date = el.value; // YYYY-MM-DD from the native date picker
+      Store.upsertWorkout(w);
+    }
   });
 
   // ---------- PR celebration ----------
