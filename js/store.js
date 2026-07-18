@@ -98,10 +98,13 @@ const Store = (() => {
   }
   function startWorkout() {
     const now = new Date();
+    // Use the LOCAL date (not UTC) so the calendar marks the day the user
+    // actually trained — matters for late-night / early-morning workouts.
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const workout = {
       id: uid(),
-      name: '',                              // optional, user-provided
-      date: now.toISOString().slice(0, 10),  // YYYY-MM-DD
+      name: '',                    // optional, user-provided
+      date: localDate,             // YYYY-MM-DD, local
       createdAt: now.getTime(),
       done: false,
       exercises: [],
