@@ -96,6 +96,14 @@ const Store = (() => {
   function getActiveWorkout() {
     return getWorkouts().find(w => !w.done) || null;
   }
+  // Most recent recorded body weight (by date, then recency). '' if none yet.
+  function lastBodyweight() {
+    const withBw = getWorkouts()
+      .filter(w => typeof w.bodyweight === 'number' && w.bodyweight > 0)
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt - a.createdAt));
+    return withBw.length ? withBw[0].bodyweight : '';
+  }
+
   function startWorkout() {
     const now = new Date();
     // Use the LOCAL date (not UTC) so the calendar marks the day the user
@@ -105,6 +113,7 @@ const Store = (() => {
       id: uid(),
       name: '',                    // optional, user-provided
       date: localDate,             // YYYY-MM-DD, local
+      bodyweight: lastBodyweight(), // prefill from last recorded (blank on first ever)
       createdAt: now.getTime(),
       done: false,
       exercises: [],
@@ -119,6 +128,7 @@ const Store = (() => {
       id: uid(),
       name: '',
       date: dateStr,       // YYYY-MM-DD
+      bodyweight: lastBodyweight(),
       createdAt: Date.now(),
       done: true,
       exercises: [],
@@ -160,7 +170,7 @@ const Store = (() => {
   return {
     getExercises, addExercise, removeExercise,
     getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
-    getActiveWorkout, startWorkout, startWorkoutOn,
+    getActiveWorkout, startWorkout, startWorkoutOn, lastBodyweight,
     getSettings, setSetting,
     exportAll, importAll,
     uid,

@@ -111,6 +111,11 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
   background: transparent; border: 1px solid transparent;
 }
 .workout-name:focus { background: var(--surface-2); border-color: var(--border); }
+
+/* Body-weight field */
+.bw-field { margin-bottom: 14px; }
+.bw-input { max-width: 160px; }
+.req { color: var(--accent); font-weight: 600; }
 label { font-size: 13px; color: var(--text-dim); display: block; margin-bottom: 5px; }
 
 /* ---- Set rows in the active workout ---- */

@@ -38,13 +38,13 @@
     'Future you is built by what you do next. 🔥',
     'This day is yours to earn — plan the work. 🎯',
     'No reps logged yet, but it\'s all upside. 🚀',
-    'Streaks are just days like this, strung together. ⛓️',
+    'Progress is just days like this, strung together. ⛓️',
     'The best time to train is already on the calendar. 📆',
     'Rest is earned. So is progress. Choose. 😤',
   ];
   const futureMessage = (dateStr) => FUTURE_MSGS[Number(dateStr.slice(-2)) % FUTURE_MSGS.length];
 
-  // ---------- date / week math (for streaks & weekly goal) ----------
+  // ---------- date / week math (for the weekly goal & charts) ----------
   // Build the week key from LOCAL date parts to avoid timezone drift.
   function ymdLocal(date) {
     const y = date.getFullYear();
@@ -151,6 +151,7 @@
     const goal = Store.getSettings().weeklyGoal;
     const week = workoutsThisWeek();
     const total = finishedWorkouts().length;
+    const bw = Store.lastBodyweight();
     const pct = goal ? week / goal : 0;
     const hit = goal && week >= goal;
     return `
@@ -164,6 +165,7 @@
         </div>
         <div class="dash-stats">
           <div class="stat"><div class="stat-num">${total}</div><div class="stat-lbl">total workouts</div></div>
+          ${bw ? `<div class="stat"><div class="stat-num">${bw}</div><div class="stat-lbl">body weight</div></div>` : ''}
         </div>
       </div>`;
   }
@@ -214,6 +216,18 @@
       </div>`;
   }
 
+  // Body-weight input, shared by the Today and Edit editors. Prefilled from the
+  // last recorded weight; required to finish the very first workout.
+  function bodyweightField(w) {
+    const firstEver = !Store.getWorkouts().some(x => x.id !== w.id && typeof x.bodyweight === 'number' && x.bodyweight > 0);
+    return `
+      <div class="bw-field">
+        <label>Body weight${firstEver ? ' <span class="req">· required</span>' : ''}</label>
+        <input type="number" inputmode="decimal" class="bw-input" placeholder="e.g. 72"
+               value="${w.bodyweight ?? ''}" data-action="edit-bodyweight" />
+      </div>`;
+  }
+
   // ==================================================================
   //  VIEW: TODAY  (dashboard + log workouts)
   // ==================================================================
@@ -256,6 +270,7 @@
           </div>
           <button class="btn primary" data-action="finish-workout" style="margin-left:10px">Finish</button>
         </div>
+        ${bodyweightField(active)}
         ${exerciseBlocks(active)}
       </div>
       ${addExerciseCard()}
@@ -275,7 +290,8 @@
         <input class="workout-name" placeholder="e.g. Push day"
                value="${esc(w.name || '')}" data-action="edit-name" style="margin-bottom:12px" />
         <label>Date</label>
-        <input type="date" value="${w.date}" data-action="edit-date" style="margin-bottom:6px" />
+        <input type="date" value="${w.date}" data-action="edit-date" style="margin-bottom:12px" />
+        ${bodyweightField(w)}
         ${exerciseBlocks(w)}
       </div>
       ${addExerciseCard()}
@@ -340,7 +356,7 @@
         ? list.map(w => `
           <div class="card">
             <div class="date">${esc(workoutTitle(w))}</div>
-            <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}</div>
+            <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}${w.bodyweight ? ' · ⚖️ ' + w.bodyweight : ''}</div>
             ${w.exercises.map(ex => `
               <div class="exercise-block">
                 <strong>${esc(ex.name)}</strong>
@@ -544,6 +560,10 @@
         editable.exercises.forEach(ex => ex.sets = ex.sets.filter(s => s.reps || s.weight));
         editable.exercises = editable.exercises.filter(ex => ex.sets.length);
         if (!editable.exercises.length) { alert('Log at least one set before finishing.'); return; }
+        // Body weight is required on the very first workout (none recorded yet).
+        const hasPriorBw = Store.getWorkouts().some(x => x.id !== editable.id && typeof x.bodyweight === 'number' && x.bodyweight > 0);
+        const bwOk = typeof editable.bodyweight === 'number' && editable.bodyweight > 0;
+        if (!hasPriorBw && !bwOk) { alert('Enter your body weight to finish — it\'s required on your first workout.'); return; }
         const prs = detectPRs(editable);
         editable.done = true;
         Store.upsertWorkout(editable);
@@ -640,6 +660,9 @@
     } else if (el.dataset.action === 'edit-date' && el.value) {
       w.date = el.value; // YYYY-MM-DD from the native date picker
       Store.upsertWorkout(w);
+    } else if (el.dataset.action === 'edit-bodyweight') {
+      w.bodyweight = el.value === '' ? '' : Number(el.value);
+      Store.upsertWorkout(w);
     }
   });
 
@@ -707,7 +730,7 @@
 
   // ---------- boot ----------
   // Clean up any empty finished workouts left over from an abandoned backfill,
-  // so stats/streaks and the "today logged" check stay accurate.
+  // so stats and the "today logged" check stay accurate.
   Store.getWorkouts().forEach(w => { if (w.done && !w.exercises.length) Store.deleteWorkout(w.id); });
   render();
 })();
