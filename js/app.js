@@ -391,33 +391,126 @@
   }
 
   // ==================================================================
-  //  VIEW: PROGRESS  (best weight + how often trained, per exercise)
+  //  VIEW: PROGRESS  (interactive line charts, no library)
+  //
+  //  Pipeline: metricSeries() → raw {date,value} points, then
+  //  bucketPoints() groups them by Day/Week/Month (body weight averages
+  //  per bucket; an exercise takes its best weight per bucket), then
+  //  lineChartSVG() draws the result as an inline SVG.
   // ==================================================================
+
+  // Raw time series for a metric: [{date:'YYYY-MM-DD', value}], oldest first.
+  function metricSeries(metric) {
+    const out = [];
+    for (const w of finishedWorkouts()) {
+      if (metric === 'bodyweight') {
+        if (typeof w.bodyweight === 'number' && w.bodyweight > 0) out.push({ date: w.date, value: w.bodyweight });
+      } else {
+        let best = 0;
+        for (const ex of w.exercises) if (ex.name === metric) for (const s of ex.sets) best = Math.max(best, s.weight || 0);
+        if (best > 0) out.push({ date: w.date, value: best });
+      }
+    }
+    return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }
+
+  function bucketKeyLabel(dateStr, gran) {
+    const d = new Date(dateStr + 'T00:00:00');
+    if (gran === 'month') return { key: dateStr.slice(0, 7), label: d.toLocaleDateString(undefined, { month: 'short', year: '2-digit' }) };
+    if (gran === 'week') { const s = startOfWeek(d); return { key: ymdLocal(s), label: s.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }; }
+    return { key: dateStr, label: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) };
+  }
+
+  // Group a raw series into buckets. Body weight → average; exercise → best (max).
+  function bucketPoints(metric, gran) {
+    const raw = metricSeries(metric);
+    const isBw = metric === 'bodyweight';
+    const buckets = new Map();
+    for (const pt of raw) {
+      const { key, label } = bucketKeyLabel(pt.date, gran);
+      if (!buckets.has(key)) buckets.set(key, { label, values: [] });
+      buckets.get(key).values.push(pt.value);
+    }
+    return [...buckets.keys()].sort().map(k => {
+      const b = buckets.get(k);
+      const v = isBw ? b.values.reduce((a, c) => a + c, 0) / b.values.length : Math.max(...b.values);
+      return { label: b.label, value: Math.round(v * 10) / 10 };
+    });
+  }
+
+  function lineChartSVG(points) {
+    if (!points.length) return `<div class="empty" style="padding:30px 10px"><p class="muted">Not enough data yet — log a few more.</p></div>`;
+    const W = 320, H = 180, padL = 34, padR = 12, padT = 14, padB = 26;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const values = points.map(p => p.value);
+    let min = Math.min(...values), max = Math.max(...values);
+    if (min === max) { min -= 1; max += 1; } // flat line → give it vertical room
+    const range = max - min;
+    const X = i => points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
+    const Y = v => padT + (1 - (v - min) / range) * plotH;
+
+    const grid = [max, (min + max) / 2, min].map(t => {
+      const yy = Y(t).toFixed(1);
+      return `<line x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}" class="chart-grid"/>
+              <text x="${padL - 6}" y="${yy}" class="chart-ylabel" dominant-baseline="middle" text-anchor="end">${Math.round(t * 10) / 10}</text>`;
+    }).join('');
+
+    const linePts = points.map((p, i) => `${X(i).toFixed(1)},${Y(p.value).toFixed(1)}`).join(' ');
+    const area = points.length > 1
+      ? `<polygon points="${padL},${padT + plotH} ${linePts} ${padL + plotW},${padT + plotH}" class="chart-area"/>` : '';
+    const line = points.length > 1 ? `<polyline points="${linePts}" class="chart-line"/>` : '';
+    const dots = points.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="3.5" class="chart-dot"/>`).join('');
+    const step = Math.max(1, Math.ceil(points.length / 5));
+    const xlabels = points.map((p, i) => (i % step === 0 || i === points.length - 1)
+      ? `<text x="${X(i).toFixed(1)}" y="${H - 8}" class="chart-xlabel" text-anchor="middle">${esc(p.label)}</text>` : '').join('');
+
+    return `<svg viewBox="0 0 ${W} ${H}" class="chart" preserveAspectRatio="xMidYMid meet">${grid}${area}${line}${dots}${xlabels}</svg>`;
+  }
+
   function progressView() {
     const done = finishedWorkouts();
     if (!done.length) {
       return `<div class="empty"><div class="big">📈</div><p>Finish some workouts to see progress.</p></div>`;
     }
-    const stats = {};
-    for (const w of done) {
-      for (const ex of w.exercises) {
-        const s = stats[ex.name] || (stats[ex.name] = { best: 0, sessions: new Set() });
-        s.sessions.add(w.id);
-        for (const set of ex.sets) s.best = Math.max(s.best, set.weight || 0);
-      }
-    }
-    // Sort by how often trained; bar length reflects session count (consistency).
-    const rows = Object.entries(stats).sort((a, b) => b[1].sessions.size - a[1].sessions.size);
-    const maxSessions = Math.max(...rows.map(([, s]) => s.sessions.size), 1);
 
-    return `<div class="card"><h2>By exercise</h2>${rows.map(([name, s]) => `
-      <div style="margin-bottom:16px">
-        <div class="row spread"><strong>${esc(name)}</strong><span class="muted">best ${s.best}</span></div>
-        <div class="muted" style="font-size:12px; margin:4px 0 6px">
-          ${s.sessions.size} session${s.sessions.size !== 1 ? 's' : ''}
-        </div>
-        <div class="bar-track"><div class="bar-fill" style="width:${(s.sessions.size / maxSessions) * 100}%"></div></div>
-      </div>`).join('')}</div>`;
+    // Which metrics can we chart? Body weight (if logged) + exercises with weight.
+    const exNames = [...new Set(
+      done.flatMap(w => w.exercises.filter(ex => ex.sets.some(s => s.weight > 0)).map(ex => ex.name))
+    )].sort();
+    const hasBw = done.some(w => typeof w.bodyweight === 'number' && w.bodyweight > 0);
+    const metrics = [];
+    if (hasBw) metrics.push({ key: 'bodyweight', label: 'Body weight' });
+    exNames.forEach(n => metrics.push({ key: n, label: n }));
+    if (!metrics.length) {
+      return `<div class="empty"><div class="big">📈</div><p>Log some weights (or your body weight) to see charts.</p></div>`;
+    }
+    if (!metrics.some(m => m.key === progressMetric)) progressMetric = metrics[0].key;
+
+    const points = bucketPoints(progressMetric, progressGran);
+    const chips = metrics.map(m =>
+      `<button class="chip ${m.key === progressMetric ? 'sel' : ''}" data-action="progress-metric" data-metric="${esc(m.key)}">${esc(m.label)}</button>`).join('');
+    const grans = ['day', 'week', 'month'].map(g =>
+      `<button class="seg ${g === progressGran ? 'on' : ''}" data-action="progress-gran" data-gran="${g}">${g[0].toUpperCase() + g.slice(1)}</button>`).join('');
+
+    let summary = '';
+    if (points.length) {
+      const cur = points[points.length - 1].value;
+      const delta = Math.round((cur - points[0].value) * 10) / 10;
+      const up = delta >= 0;
+      summary = `
+        <div class="chart-summary">
+          <span class="chart-cur">${cur}</span>
+          ${points.length > 1 ? `<span class="chart-delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${Math.abs(delta)} <span class="muted">since start</span></span>` : ''}
+        </div>`;
+    }
+
+    return `
+      <div class="card">
+        <div class="chips scroll-x">${chips}</div>
+        <div class="seg-group">${grans}</div>
+        ${summary}
+        ${lineChartSVG(points)}
+      </div>`;
   }
 
   // ==================================================================
@@ -474,6 +567,8 @@
   let editReturn = 'history';      // which view to return to after editing (Today or History)
   let calYear = null, calMonth = null; // month currently shown in the History calendar
   let selectedDate = null;         // YYYY-MM-DD tapped in the calendar (null = none)
+  let progressMetric = 'bodyweight'; // metric charted in Progress
+  let progressGran = 'day';        // Day | Week | Month bucketing
 
   // The workout the editor handlers act on: the one being edited, else the active one.
   function editableWorkout() {
@@ -622,6 +717,10 @@
           else render();
         }
         break;
+
+      // ---- Progress ----
+      case 'progress-metric': progressMetric = el.dataset.metric; render(); break;
+      case 'progress-gran': progressGran = el.dataset.gran; render(); break;
 
       // ---- Settings ----
       case 'goal-inc': Store.setSetting('weeklyGoal', clamp(Store.getSettings().weeklyGoal + 1, 1, 14)); render(); break;

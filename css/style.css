@@ -150,6 +150,32 @@ label { font-size: 13px; color: var(--text-dim); display: block; margin-bottom: 
 .bar-track { background: var(--surface-2); border-radius: 6px; height: 8px; overflow: hidden; }
 .bar-fill { background: var(--accent); height: 100%; }
 
+/* ------------------------------------------------------------------
+   Progress charts
+------------------------------------------------------------------ */
+/* Horizontally scrollable metric chips (don't wrap) */
+.chips.scroll-x { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+.chips.scroll-x .chip { flex: 0 0 auto; }
+.chip.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* Day / Week / Month segmented control */
+.seg-group { display: flex; gap: 3px; background: var(--surface-2); border-radius: 11px; padding: 3px; margin-top: 12px; }
+.seg { flex: 1; border: none; background: transparent; color: var(--text-dim); font: inherit; padding: 8px 0; border-radius: 8px; cursor: pointer; }
+.seg.on { background: var(--accent); color: #fff; font-weight: 600; }
+
+.chart-summary { display: flex; align-items: baseline; gap: 12px; margin: 16px 0 4px; }
+.chart-cur { font-size: 28px; font-weight: 800; }
+.chart-delta { font-size: 13px; font-weight: 700; }
+.chart-delta.up { color: var(--good); }
+.chart-delta.down { color: var(--danger); }
+
+.chart { width: 100%; height: auto; display: block; margin-top: 8px; }
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-ylabel, .chart-xlabel { fill: var(--text-dim); font-size: 9px; }
+.chart-area { fill: color-mix(in srgb, var(--accent) 16%, transparent); stroke: none; }
+.chart-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chart-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; }
+
 .empty { text-align: center; color: var(--text-dim); padding: 40px 10px; }
 .empty .big { font-size: 40px; margin-bottom: 8px; }
 
