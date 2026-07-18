@@ -23,15 +23,10 @@
     const d = new Date(iso + 'T00:00:00');
     return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   }
-  // Total volume = sum of reps*weight across all sets. A simple effort proxy.
-  function workoutVolume(w) {
-    return w.exercises.reduce((tot, ex) =>
-      tot + ex.sets.reduce((s, set) => s + (set.reps || 0) * (set.weight || 0), 0), 0);
-  }
   function workoutSummary(w) {
     const exCount = w.exercises.length;
     const setCount = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
-    return `${exCount} exercise${exCount !== 1 ? 's' : ''} · ${setCount} set${setCount !== 1 ? 's' : ''} · ${workoutVolume(w).toLocaleString()} vol`;
+    return `${exCount} exercise${exCount !== 1 ? 's' : ''} · ${setCount} set${setCount !== 1 ? 's' : ''}`;
   }
 
   // ---------- date / week math (for streaks & weekly goal) ----------
@@ -267,7 +262,7 @@
   }
 
   // ==================================================================
-  //  VIEW: PROGRESS  (best weight + total volume per exercise)
+  //  VIEW: PROGRESS  (best weight + how often trained, per exercise)
   // ==================================================================
   function progressView() {
     const done = finishedWorkouts();
@@ -277,24 +272,22 @@
     const stats = {};
     for (const w of done) {
       for (const ex of w.exercises) {
-        const s = stats[ex.name] || (stats[ex.name] = { best: 0, volume: 0, sessions: new Set() });
+        const s = stats[ex.name] || (stats[ex.name] = { best: 0, sessions: new Set() });
         s.sessions.add(w.id);
-        for (const set of ex.sets) {
-          s.best = Math.max(s.best, set.weight || 0);
-          s.volume += (set.reps || 0) * (set.weight || 0);
-        }
+        for (const set of ex.sets) s.best = Math.max(s.best, set.weight || 0);
       }
     }
-    const rows = Object.entries(stats).sort((a, b) => b[1].volume - a[1].volume);
-    const maxVol = Math.max(...rows.map(([, s]) => s.volume), 1);
+    // Sort by how often trained; bar length reflects session count (consistency).
+    const rows = Object.entries(stats).sort((a, b) => b[1].sessions.size - a[1].sessions.size);
+    const maxSessions = Math.max(...rows.map(([, s]) => s.sessions.size), 1);
 
     return `<div class="card"><h2>By exercise</h2>${rows.map(([name, s]) => `
       <div style="margin-bottom:16px">
         <div class="row spread"><strong>${esc(name)}</strong><span class="muted">best ${s.best}</span></div>
         <div class="muted" style="font-size:12px; margin:4px 0 6px">
-          ${s.sessions.size} session${s.sessions.size !== 1 ? 's' : ''} · ${s.volume.toLocaleString()} total volume
+          ${s.sessions.size} session${s.sessions.size !== 1 ? 's' : ''}
         </div>
-        <div class="bar-track"><div class="bar-fill" style="width:${(s.volume / maxVol) * 100}%"></div></div>
+        <div class="bar-track"><div class="bar-fill" style="width:${(s.sessions.size / maxSessions) * 100}%"></div></div>
       </div>`).join('')}</div>`;
   }
 
