@@ -100,7 +100,8 @@ const Store = (() => {
     const now = new Date();
     const workout = {
       id: uid(),
-      date: now.toISOString().slice(0, 10), // YYYY-MM-DD
+      name: '',                              // optional, user-provided
+      date: now.toISOString().slice(0, 10),  // YYYY-MM-DD
       createdAt: now.getTime(),
       done: false,
       exercises: [],

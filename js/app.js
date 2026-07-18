@@ -28,6 +28,8 @@
     const setCount = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
     return `${exCount} exercise${exCount !== 1 ? 's' : ''} · ${setCount} set${setCount !== 1 ? 's' : ''}`;
   }
+  // Display title: the user's name if given, otherwise the formatted date.
+  const workoutTitle = (w) => (w.name && w.name.trim()) ? w.name.trim() : fmtDate(w.date);
 
   // ---------- date / week math (for streaks & weekly goal) ----------
   // Build the week key from LOCAL date parts to avoid timezone drift.
@@ -228,12 +230,13 @@
 
     return dash + `
       <div class="card">
-        <div class="row spread">
-          <div>
-            <div style="font-weight:700">${fmtDate(active.date)}</div>
-            <div class="muted" style="font-size:13px">${workoutSummary(active)}</div>
+        <div class="row spread" style="margin-bottom:12px">
+          <div style="flex:1">
+            <input class="workout-name" placeholder="Workout name (optional)"
+                   value="${esc(active.name || '')}" data-action="edit-name" />
+            <div class="muted" style="font-size:13px; margin-top:4px">${fmtDate(active.date)} · ${workoutSummary(active)}</div>
           </div>
-          <button class="btn primary" data-action="finish-workout">Finish</button>
+          <button class="btn primary" data-action="finish-workout" style="margin-left:10px">Finish</button>
         </div>
         ${exerciseBlocks(active)}
       </div>
@@ -250,6 +253,9 @@
     return `
       <button class="btn ghost" data-action="finish-edit" style="margin-bottom:12px">‹ Done editing</button>
       <div class="card">
+        <label>Workout name (optional)</label>
+        <input class="workout-name" placeholder="e.g. Push day"
+               value="${esc(w.name || '')}" data-action="edit-name" style="margin-bottom:12px" />
         <label>Date</label>
         <input type="date" value="${w.date}" data-action="edit-date" style="margin-bottom:6px" />
         ${exerciseBlocks(w)}
@@ -282,10 +288,11 @@
             <button class="btn danger ghost block" data-action="delete-workout" data-id="${w.id}">Delete</button>
           </div>
         </div>` : '';
+      const sub = (w.name && w.name.trim()) ? `${fmtDate(w.date)} · ${workoutSummary(w)}` : workoutSummary(w);
       return `
         <div class="card history-item" data-action="toggle-history" data-id="${w.id}">
-          <div class="date">${fmtDate(w.date)}</div>
-          <div class="summary">${workoutSummary(w)}</div>
+          <div class="date">${esc(workoutTitle(w))}</div>
+          <div class="summary">${sub}</div>
           ${detail}
         </div>`;
     }).join('');
@@ -535,6 +542,9 @@
     if (el.dataset.action === 'set-input') {
       const set = w.exercises[+el.dataset.ex].sets[+el.dataset.si];
       set[el.dataset.field] = el.value === '' ? '' : Number(el.value);
+      Store.upsertWorkout(w);
+    } else if (el.dataset.action === 'edit-name') {
+      w.name = el.value;
       Store.upsertWorkout(w);
     } else if (el.dataset.action === 'edit-date' && el.value) {
       w.date = el.value; // YYYY-MM-DD from the native date picker
