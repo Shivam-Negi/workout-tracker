@@ -96,6 +96,7 @@ button.btn.ghost { background: transparent; }
 button.btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
 button.btn.block { width: 100%; }
 button.icon { background: none; border: none; color: var(--text-dim); font-size: 18px; cursor: pointer; padding: 6px; }
+button.icon:disabled { opacity: 0.28; cursor: default; }
 
 /* ---- Inputs ---- */
 input, select {

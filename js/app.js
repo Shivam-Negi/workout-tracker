@@ -181,11 +181,16 @@
     if (!workout.exercises.length) return `<p class="muted">Add an exercise below to begin.</p>`;
     return workout.exercises.map((ex, exIndex) => {
       const allDone = ex.sets.length && ex.sets.every(s => s.done);
+      const isFirst = exIndex === 0, isLast = exIndex === workout.exercises.length - 1;
       return `
       <div class="exercise-block ${allDone ? 'ex-done' : ''}">
         <div class="row spread">
           <strong>${allDone ? '✓ ' : ''}${esc(ex.name)}</strong>
-          <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
+          <div class="row" style="gap:2px">
+            <button class="icon" data-action="move-exercise" data-ex="${exIndex}" data-dir="-1" ${isFirst ? 'disabled' : ''} aria-label="Move up">↑</button>
+            <button class="icon" data-action="move-exercise" data-ex="${exIndex}" data-dir="1" ${isLast ? 'disabled' : ''} aria-label="Move down">↓</button>
+            <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
+          </div>
         </div>
         <div class="stack" style="margin-top:10px">
           ${ex.sets.map((set, si) => `
@@ -642,6 +647,13 @@
       case 'remove-exercise':
         editable.exercises.splice(+el.dataset.ex, 1);
         Store.upsertWorkout(editable); render(); break;
+      case 'move-exercise': {
+        const from = +el.dataset.ex, to = from + Number(el.dataset.dir);
+        const arr = editable.exercises;
+        if (to < 0 || to >= arr.length) break;
+        [arr[from], arr[to]] = [arr[to], arr[from]]; // swap
+        Store.upsertWorkout(editable); render(); break;
+      }
 
       case 'add-set': {
         const ex = editable.exercises[+el.dataset.ex];
