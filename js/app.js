@@ -575,6 +575,7 @@
     return editingId ? Store.getWorkout(editingId) : Store.getActiveWorkout();
   }
 
+  let lastRenderedView = null;
   function render() {
     let html;
     switch (currentView) {
@@ -587,9 +588,14 @@
     app.innerHTML = html;
     title.textContent = TITLES[currentView];
     tabs.forEach(t => t.classList.toggle('active', t.dataset.view === currentView));
-    // retrigger the fade-in animation on each render
-    app.classList.remove('fade'); void app.offsetWidth; app.classList.add('fade');
-    window.scrollTo(0, 0);
+    // Only animate + jump to top when the VIEW changes. In-place re-renders
+    // (adding a set, ticking a set) keep the scroll position so the page
+    // doesn't jump to the top mid-edit.
+    if (currentView !== lastRenderedView) {
+      app.classList.remove('fade'); void app.offsetWidth; app.classList.add('fade');
+      window.scrollTo(0, 0);
+    }
+    lastRenderedView = currentView;
   }
 
   // Leaving the edit view (via tab or navigation) always clears the edit target.
