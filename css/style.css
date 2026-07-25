@@ -132,6 +132,7 @@ label { font-size: 13px; color: var(--text-dim); display: block; margin-bottom: 
 .check.on { background: var(--good); border-color: var(--good); color: white; }
 .exercise-block { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px; }
 .exercise-block:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+.exercise-block.ex-done strong { color: var(--good); }
 
 /* ---- Chips (exercise templates) ---- */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }

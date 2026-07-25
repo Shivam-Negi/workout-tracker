@@ -179,10 +179,12 @@
   // ==================================================================
   function exerciseBlocks(workout) {
     if (!workout.exercises.length) return `<p class="muted">Add an exercise below to begin.</p>`;
-    return workout.exercises.map((ex, exIndex) => `
-      <div class="exercise-block">
+    return workout.exercises.map((ex, exIndex) => {
+      const allDone = ex.sets.length && ex.sets.every(s => s.done);
+      return `
+      <div class="exercise-block ${allDone ? 'ex-done' : ''}">
         <div class="row spread">
-          <strong>${esc(ex.name)}</strong>
+          <strong>${allDone ? '✓ ' : ''}${esc(ex.name)}</strong>
           <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
         </div>
         <div class="stack" style="margin-top:10px">
@@ -197,8 +199,12 @@
               <button class="icon" data-action="remove-set" data-ex="${exIndex}" data-si="${si}" aria-label="Remove set">✕</button>
             </div>`).join('')}
         </div>
-        <button class="btn ghost block" style="margin-top:10px" data-action="add-set" data-ex="${exIndex}">+ Add set</button>
-      </div>`).join('');
+        <div class="row" style="gap:10px; margin-top:10px">
+          <button class="btn ghost" style="flex:1" data-action="add-set" data-ex="${exIndex}">+ Add set</button>
+          <button class="btn ${allDone ? 'primary' : ''}" data-action="exercise-done" data-ex="${exIndex}">${allDone ? '✓ Done' : 'Done'}</button>
+        </div>
+      </div>`;
+    }).join('');
   }
 
   function addExerciseCard() {
@@ -653,6 +659,15 @@
         set.done = !set.done;
         Store.upsertWorkout(editable);
         if (set.done) buzz(50); // haptic feedback on completing a set
+        render(); break;
+      }
+      case 'exercise-done': {
+        // Toggle the whole exercise: mark all its sets done, or clear them.
+        const ex = editable.exercises[+el.dataset.ex];
+        const allDone = ex.sets.length && ex.sets.every(s => s.done);
+        ex.sets.forEach(s => s.done = !allDone);
+        Store.upsertWorkout(editable);
+        if (!allDone) buzz(60);
         render(); break;
       }
 
