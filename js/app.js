@@ -377,8 +377,9 @@
               </div>`).join('')}
             <div class="row" style="gap:10px; margin-top:14px">
               <button class="btn block" data-action="edit-workout" data-id="${w.id}">✏️ Edit</button>
-              <button class="btn danger ghost block" data-action="delete-workout" data-id="${w.id}">Delete</button>
+              <button class="btn block" data-action="copy-workout" data-id="${w.id}">⧉ Copy</button>
             </div>
+            <button class="btn danger ghost block" style="margin-top:10px" data-action="delete-workout" data-id="${w.id}">Delete</button>
           </div>`).join('')
         : (selectedDate > todayStr
             // Future day → motivational, no logging (you can't train the future yet)
@@ -710,6 +711,10 @@
         editingId = el.dataset.id;
         go('edit');
         break;
+      case 'copy-workout':
+        e.stopPropagation();
+        showCopyPicker(el.dataset.id);
+        break;
       case 'add-on-day': {
         // Backfill a workout on a past/empty day, then open it in the editor.
         const w = Store.startWorkoutOn(el.dataset.date);
@@ -817,6 +822,37 @@
       if (e.target.closest('[data-close-pr]') || e.target === overlay) {
         overlay.remove();
         go('history');
+      }
+    });
+  }
+
+  // ---------- Copy workout to a date ----------
+  function showCopyPicker(sourceId) {
+    const today = ymdLocal(new Date());
+    const overlay = document.createElement('div');
+    overlay.className = 'overlay';
+    overlay.innerHTML = `
+      <div class="pr-card" style="text-align:left">
+        <h2 style="text-align:center; margin:0 0 16px">Copy workout to…</h2>
+        <label>Date</label>
+        <input type="date" id="copy-date" value="${today}" />
+        <div class="row" style="gap:10px; margin-top:18px">
+          <button class="btn ghost" style="flex:1" data-copy="cancel">Cancel</button>
+          <button class="btn primary" style="flex:1" data-copy="confirm">Copy</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-copy]');
+      if (e.target === overlay || (b && b.dataset.copy === 'cancel')) { overlay.remove(); return; }
+      if (b && b.dataset.copy === 'confirm') {
+        const date = overlay.querySelector('#copy-date').value;
+        if (!date) return;
+        const clash = Store.getWorkouts().some(w => w.done && w.date === date && w.exercises.length);
+        if (clash && !confirm('That date already has a workout. Add this as another?')) return;
+        const nw = Store.duplicateWorkout(sourceId, date);
+        overlay.remove();
+        if (nw) { editReturn = 'history'; editingId = nw.id; go('edit'); } // open the copy to tweak
       }
     });
   }

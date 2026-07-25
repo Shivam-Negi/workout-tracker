@@ -120,6 +120,27 @@ const Store = (() => {
     };
     return upsertWorkout(workout);
   }
+  // Duplicate an existing workout's exercises/sets onto a target date.
+  // Created finished (done: true) with fresh (un-ticked) sets; body weight
+  // defaults to the latest recorded rather than the source's old value.
+  function duplicateWorkout(sourceId, targetDate) {
+    const src = getWorkout(sourceId);
+    if (!src) return null;
+    const clone = {
+      id: uid(),
+      name: src.name || '',
+      date: targetDate,
+      bodyweight: lastBodyweight(),
+      createdAt: Date.now(),
+      done: true,
+      exercises: src.exercises.map(ex => ({
+        name: ex.name,
+        sets: ex.sets.map(s => ({ reps: s.reps, weight: s.weight, done: false })),
+      })),
+    };
+    return upsertWorkout(clone);
+  }
+
   // Backfill a workout on a specific past date. It's created already-finished
   // (done: true) so it doesn't hijack the Today tab, and empty so the editor
   // can fill it in (an abandoned empty one is pruned later).
@@ -170,7 +191,7 @@ const Store = (() => {
   return {
     getExercises, addExercise, removeExercise,
     getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
-    getActiveWorkout, startWorkout, startWorkoutOn, lastBodyweight,
+    getActiveWorkout, startWorkout, startWorkoutOn, duplicateWorkout, lastBodyweight,
     getSettings, setSetting,
     exportAll, importAll,
     uid,
