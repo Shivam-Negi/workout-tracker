@@ -142,6 +142,10 @@ label { font-size: 13px; color: var(--text-dim); display: block; margin-bottom: 
   padding: 8px 12px; border-radius: 999px; font-size: 14px; cursor: pointer;
 }
 .chip:active { border-color: var(--accent); }
+/* muscle-group color dot */
+.mdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; flex: none; }
+select { width: auto; }
+.row select { flex: none; }
 
 /* ---- History list ---- */
 .history-item { cursor: pointer; }

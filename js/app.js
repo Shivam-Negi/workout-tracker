@@ -19,6 +19,15 @@
 
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
+  // ---------- muscle groups ----------
+  const MUSCLES = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'Other'];
+  const MUSCLE_COLOR = {
+    Chest: '#ff6b6b', Back: '#4f8cff', Shoulders: '#ffb020',
+    Arms: '#c14fff', Legs: '#35c98a', Core: '#e6c84f', Other: '#8a94a6',
+  };
+  const muscleColor = (m) => MUSCLE_COLOR[m] || MUSCLE_COLOR.Other;
+  const muscleDot = (m) => `<span class="mdot" style="background:${muscleColor(m)}"></span>`;
+
   function fmtDate(iso) {
     const d = new Date(iso + 'T00:00:00');
     return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -212,17 +221,23 @@
     }).join('');
   }
 
+  const muscleSelect = (id, selected) =>
+    `<select id="${id}">${MUSCLES.map(m => `<option ${m === selected ? 'selected' : ''}>${m}</option>`).join('')}</select>`;
+
   function addExerciseCard() {
-    const chips = Store.getExercises().map(name =>
-      `<button class="chip" data-action="add-exercise" data-name="${esc(name)}">${esc(name)}</button>`).join('');
+    const chips = Store.getExercises().map(e =>
+      `<button class="chip" data-action="add-exercise" data-name="${esc(e.name)}" data-muscle="${esc(e.muscle)}">${muscleDot(e.muscle)}${esc(e.name)}</button>`).join('');
     return `
       <div class="card">
         <h2>Add exercise</h2>
         <div class="chips">${chips}</div>
         <hr class="sep" />
-        <div class="row">
-          <input id="new-ex-name" placeholder="Or type a new exercise…" />
-          <button class="btn" data-action="add-new-exercise">Add</button>
+        <div class="stack">
+          <input id="new-ex-name" placeholder="New exercise name…" />
+          <div class="row">
+            ${muscleSelect('new-ex-muscle', 'Other')}
+            <button class="btn" data-action="add-new-exercise">Add</button>
+          </div>
         </div>
       </div>`;
   }
@@ -530,8 +545,8 @@
   // ==================================================================
   function settingsView() {
     const goal = Store.getSettings().weeklyGoal;
-    const chips = Store.getExercises().map(name => `
-      <button class="chip" data-action="delete-template" data-name="${esc(name)}">${esc(name)} ✕</button>`).join('');
+    const chips = Store.getExercises().map(e => `
+      <button class="chip" data-action="delete-template" data-name="${esc(e.name)}">${muscleDot(e.muscle)}${esc(e.name)} ✕</button>`).join('');
     return `
       <div class="card">
         <h2>Weekly goal</h2>
@@ -634,15 +649,16 @@
 
       // ---- Shared editor actions (Today + Edit) ----
       case 'add-exercise': {
-        editable.exercises.push({ name: el.dataset.name, sets: [{ reps: '', weight: '', done: false }] });
+        editable.exercises.push({ name: el.dataset.name, muscle: el.dataset.muscle || 'Other', sets: [{ reps: '', weight: '', done: false }] });
         Store.upsertWorkout(editable); render(); break;
       }
       case 'add-new-exercise': {
         const input = document.getElementById('new-ex-name');
         const name = input.value.trim();
         if (!name) return;
-        Store.addExercise(name); // remember it as a template too
-        editable.exercises.push({ name, sets: [{ reps: '', weight: '', done: false }] });
+        const muscle = document.getElementById('new-ex-muscle')?.value || 'Other';
+        Store.addExercise(name, muscle); // remember it as a template too
+        editable.exercises.push({ name, muscle, sets: [{ reps: '', weight: '', done: false }] });
         Store.upsertWorkout(editable); render(); break;
       }
       case 'remove-exercise':

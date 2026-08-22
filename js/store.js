@@ -40,30 +40,60 @@ const Store = (() => {
   }
 
   // ---- Exercise templates ----
+  // Each template is { name, muscle }. Muscle is one of the app's groups.
   const DEFAULT_EXERCISES = [
-    'Bench Press', 'Squat', 'Deadlift', 'Overhead Press',
-    'Barbell Row', 'Pull-up', 'Bicep Curl', 'Lat Pulldown',
+    { name: 'Bench Press', muscle: 'Chest' },
+    { name: 'Squat', muscle: 'Legs' },
+    { name: 'Deadlift', muscle: 'Back' },
+    { name: 'Overhead Press', muscle: 'Shoulders' },
+    { name: 'Barbell Row', muscle: 'Back' },
+    { name: 'Pull-up', muscle: 'Back' },
+    { name: 'Bicep Curl', muscle: 'Arms' },
+    { name: 'Lat Pulldown', muscle: 'Back' },
   ];
+
+  // Normalize any legacy string entries to { name, muscle:'Other' }.
+  function normalizeExercise(e) {
+    return typeof e === 'string' ? { name: e, muscle: 'Other' } : { name: e.name, muscle: e.muscle || 'Other' };
+  }
 
   function getExercises() {
     let list = read(KEYS.exercises, null);
     if (list === null) {           // first ever run → seed defaults
-      list = [...DEFAULT_EXERCISES];
+      list = DEFAULT_EXERCISES.map(e => ({ ...e }));
       write(KEYS.exercises, list);
+      return list;
     }
+    // Migrate old string-based lists in place, once.
+    const needsMigration = list.some(e => typeof e === 'string' || e.muscle == null);
+    list = list.map(normalizeExercise);
+    if (needsMigration) write(KEYS.exercises, list);
     return list;
   }
-  function addExercise(name) {
-    name = name.trim();
+  function findExercise(name) {
+    return getExercises().find(e => e.name.toLowerCase() === String(name).toLowerCase()) || null;
+  }
+  function addExercise(name, muscle = 'Other') {
+    name = String(name).trim();
     if (!name) return;
     const list = getExercises();
-    if (!list.some(e => e.toLowerCase() === name.toLowerCase())) {
-      list.push(name);
+    if (!list.some(e => e.name.toLowerCase() === name.toLowerCase())) {
+      list.push({ name, muscle: muscle || 'Other' });
       write(KEYS.exercises, list);
     }
   }
+  // Rename and/or re-tag an existing template (matched by its current name).
+  function updateExercise(oldName, newName, muscle) {
+    const list = getExercises();
+    const item = list.find(e => e.name === oldName);
+    if (!item) return;
+    const trimmed = String(newName).trim();
+    if (trimmed && !list.some(e => e !== item && e.name.toLowerCase() === trimmed.toLowerCase())) item.name = trimmed;
+    if (muscle) item.muscle = muscle;
+    write(KEYS.exercises, list);
+  }
   function removeExercise(name) {
-    write(KEYS.exercises, getExercises().filter(e => e !== name));
+    write(KEYS.exercises, getExercises().filter(e => e.name !== name));
   }
 
   // ---- Workouts ----
@@ -189,7 +219,7 @@ const Store = (() => {
   }
 
   return {
-    getExercises, addExercise, removeExercise,
+    getExercises, findExercise, addExercise, updateExercise, removeExercise,
     getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
     getActiveWorkout, startWorkout, startWorkoutOn, duplicateWorkout, lastBodyweight,
     getSettings, setSetting,
