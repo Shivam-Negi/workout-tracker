@@ -181,6 +181,9 @@ select { width: auto; }
 .seg { flex: 1; border: none; background: transparent; color: var(--text-dim); font: inherit; padding: 8px 0; border-radius: 8px; cursor: pointer; }
 .seg.on { background: var(--accent); color: #fff; font-weight: 600; }
 
+.progress-filters { margin-bottom: 10px; }
+.progress-metrics { margin-bottom: 4px; }
+#chart-region { margin-top: 4px; }
 .chart-summary { display: flex; align-items: baseline; gap: 12px; margin: 16px 0 4px; }
 .chart-cur { font-size: 28px; font-weight: 800; }
 .chart-delta { font-size: 13px; font-weight: 700; }
