@@ -27,6 +27,8 @@
   };
   const muscleColor = (m) => MUSCLE_COLOR[m] || MUSCLE_COLOR.Other;
   const muscleDot = (m) => `<span class="mdot" style="background:${muscleColor(m)}"></span>`;
+  // Muscle of a logged exercise: its own tag, else looked up from the template.
+  const exMuscle = (ex) => ex.muscle || (Store.findExercise(ex.name)?.muscle) || 'Other';
 
   function fmtDate(iso) {
     const d = new Date(iso + 'T00:00:00');
@@ -194,7 +196,7 @@
       return `
       <div class="exercise-block ${allDone ? 'ex-done' : ''}">
         <div class="row spread">
-          <strong>${allDone ? '✓ ' : ''}${esc(ex.name)}</strong>
+          <strong>${allDone ? '✓ ' : ''}${muscleDot(exMuscle(ex))}${esc(ex.name)}</strong>
           <div class="row" style="gap:2px">
             <button class="icon" data-action="move-exercise" data-ex="${exIndex}" data-dir="-1" ${isFirst ? 'disabled' : ''} aria-label="Move up">↑</button>
             <button class="icon" data-action="move-exercise" data-ex="${exIndex}" data-dir="1" ${isLast ? 'disabled' : ''} aria-label="Move down">↓</button>
@@ -225,12 +227,18 @@
     `<select id="${id}">${MUSCLES.map(m => `<option ${m === selected ? 'selected' : ''}>${m}</option>`).join('')}</select>`;
 
   function addExerciseCard() {
-    const chips = Store.getExercises().map(e =>
-      `<button class="chip" data-action="add-exercise" data-name="${esc(e.name)}" data-muscle="${esc(e.muscle)}">${muscleDot(e.muscle)}${esc(e.name)}</button>`).join('');
+    const exs = Store.getExercises();
+    const present = MUSCLES.filter(m => exs.some(e => e.muscle === m));
+    const filters = ['All', ...present].map(m =>
+      `<button class="chip filter-chip ${m === pickerMuscle ? 'sel' : ''}" data-action="picker-filter" data-muscle="${m}">${m === 'All' ? 'All' : muscleDot(m) + m}</button>`).join('');
+    const chips = exs.map(e =>
+      `<button class="chip ex-chip" data-action="add-exercise" data-name="${esc(e.name)}" data-muscle="${esc(e.muscle)}" data-search="${esc(e.name.toLowerCase())}">${muscleDot(e.muscle)}${esc(e.name)}</button>`).join('');
     return `
       <div class="card">
         <h2>Add exercise</h2>
-        <div class="chips">${chips}</div>
+        <div class="chips scroll-x picker-filters">${filters}</div>
+        <input id="picker-search" class="picker-search" placeholder="Search exercises…" data-action="picker-search" value="${esc(pickerSearch)}" />
+        <div class="chips picker-chips">${chips}</div>
         <hr class="sep" />
         <div class="stack">
           <input id="new-ex-name" placeholder="New exercise name…" />
@@ -240,6 +248,19 @@
           </div>
         </div>
       </div>`;
+  }
+
+  // Apply the muscle filter + search to the picker chips, without a full
+  // re-render (so the search box keeps focus while typing).
+  function refreshPicker() {
+    const container = document.querySelector('.picker-chips');
+    if (!container) return;
+    const q = pickerSearch.trim().toLowerCase();
+    container.querySelectorAll('.ex-chip').forEach(chip => {
+      const mOk = pickerMuscle === 'All' || chip.dataset.muscle === pickerMuscle;
+      const sOk = !q || chip.dataset.search.includes(q);
+      chip.hidden = !(mOk && sOk);
+    });
   }
 
   // Body-weight input, shared by the Today and Edit editors. Prefilled from the
@@ -385,7 +406,7 @@
             <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}${w.bodyweight ? ' · ⚖️ ' + w.bodyweight : ''}</div>
             ${w.exercises.map(ex => `
               <div class="exercise-block">
-                <strong>${esc(ex.name)}</strong>
+                <strong>${muscleDot(exMuscle(ex))}${esc(ex.name)}</strong>
                 <div class="muted" style="font-size:13px; margin-top:4px">
                   ${ex.sets.map((s, i) => `${i + 1}: ${s.reps || 0}×${s.weight || 0}`).join(' &nbsp; ') || 'no sets'}
                 </div>
@@ -596,6 +617,8 @@
   let selectedDate = null;         // YYYY-MM-DD tapped in the calendar (null = none)
   let progressMetric = 'bodyweight'; // metric charted in Progress
   let progressGran = 'day';        // Day | Week | Month bucketing
+  let pickerMuscle = 'All';        // exercise picker: active muscle filter
+  let pickerSearch = '';           // exercise picker: search text
 
   // The workout the editor handlers act on: the one being edited, else the active one.
   function editableWorkout() {
@@ -623,6 +646,7 @@
       window.scrollTo(0, 0);
     }
     lastRenderedView = currentView;
+    refreshPicker(); // re-apply exercise filter/search after any render
   }
 
   // Leaving the edit view (via tab or navigation) always clears the edit target.
@@ -772,6 +796,14 @@
         }
         break;
 
+      // ---- Exercise picker ----
+      case 'picker-filter':
+        pickerMuscle = el.dataset.muscle;
+        document.querySelectorAll('.picker-filters .filter-chip')
+          .forEach(c => c.classList.toggle('sel', c.dataset.muscle === pickerMuscle));
+        refreshPicker(); // no full render → search box keeps its value/focus
+        break;
+
       // ---- Progress ----
       case 'progress-metric': progressMetric = el.dataset.metric; render(); break;
       case 'progress-gran': progressGran = el.dataset.gran; render(); break;
@@ -800,6 +832,7 @@
   app.addEventListener('input', (e) => {
     const el = e.target.closest('[data-action]');
     if (!el) return;
+    if (el.dataset.action === 'picker-search') { pickerSearch = el.value; refreshPicker(); return; }
     const w = editableWorkout();
     if (!w) return;
 

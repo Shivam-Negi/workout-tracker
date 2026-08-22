@@ -147,6 +147,11 @@ label { font-size: 13px; color: var(--text-dim); display: block; margin-bottom: 
 select { width: auto; }
 .row select { flex: none; }
 
+/* Exercise picker: filter row + search */
+.picker-filters { margin-bottom: 10px; }
+.filter-chip { font-size: 13px; }
+.picker-search { margin-bottom: 12px; }
+
 /* ---- History list ---- */
 .history-item { cursor: pointer; }
 .history-item .date { font-weight: 600; }
