@@ -152,6 +152,13 @@ select { width: auto; }
 .filter-chip { font-size: 13px; }
 .picker-search { margin-bottom: 12px; }
 
+/* Manage-exercises grouped list (Settings) */
+.ex-group { margin-bottom: 16px; }
+.ex-group-head { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 4px; }
+.ex-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.ex-row:last-child { border-bottom: none; }
+.ex-row-name { font-size: 15px; }
+
 /* ---- History list ---- */
 .history-item { cursor: pointer; }
 .history-item .date { font-weight: 600; }

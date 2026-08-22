@@ -566,8 +566,20 @@
   // ==================================================================
   function settingsView() {
     const goal = Store.getSettings().weeklyGoal;
-    const chips = Store.getExercises().map(e => `
-      <button class="chip" data-action="delete-template" data-name="${esc(e.name)}">${muscleDot(e.muscle)}${esc(e.name)} ✕</button>`).join('');
+    const exs = Store.getExercises();
+    const groups = MUSCLES.filter(m => exs.some(e => e.muscle === m));
+    const manage = groups.map(m => `
+      <div class="ex-group">
+        <div class="ex-group-head">${muscleDot(m)}${m}</div>
+        ${exs.filter(e => e.muscle === m).map(e => `
+          <div class="ex-row">
+            <span class="ex-row-name">${esc(e.name)}</span>
+            <div class="row" style="gap:2px">
+              <button class="icon" data-action="edit-template" data-name="${esc(e.name)}" aria-label="Edit ${esc(e.name)}">✏️</button>
+              <button class="icon" data-action="delete-template" data-name="${esc(e.name)}" aria-label="Delete ${esc(e.name)}">✕</button>
+            </div>
+          </div>`).join('')}
+      </div>`).join('');
     return `
       <div class="card">
         <h2>Weekly goal</h2>
@@ -580,13 +592,16 @@
       </div>
 
       <div class="card">
-        <h2>Exercise templates</h2>
-        <p class="muted" style="font-size:13px; margin-top:0">Tap a chip to remove it. These show as quick-add buttons in Today.</p>
-        <div class="chips">${chips}</div>
+        <h2>Manage exercises</h2>
+        <p class="muted" style="font-size:13px; margin-top:0">Grouped by muscle. Tap ✏️ to rename or re-tag, ✕ to remove. Past workouts keep their data.</p>
+        ${manage || '<p class="muted">No exercises yet.</p>'}
         <hr class="sep" />
-        <div class="row">
+        <div class="stack">
           <input id="new-template" placeholder="New exercise name…" />
-          <button class="btn" data-action="add-template">Add</button>
+          <div class="row">
+            ${muscleSelect('new-template-muscle', 'Other')}
+            <button class="btn" data-action="add-template">Add</button>
+          </div>
         </div>
       </div>
 
@@ -813,10 +828,18 @@
       case 'goal-dec': Store.setSetting('weeklyGoal', clamp(Store.getSettings().weeklyGoal - 1, 1, 14)); render(); break;
       case 'add-template': {
         const input = document.getElementById('new-template');
-        Store.addExercise(input.value); render(); break;
+        const muscle = document.getElementById('new-template-muscle')?.value || 'Other';
+        Store.addExercise(input.value, muscle);
+        input.value = '';
+        render(); break;
       }
+      case 'edit-template':
+        showExerciseEditor(el.dataset.name); break;
       case 'delete-template':
-        Store.removeExercise(el.dataset.name); render(); break;
+        if (confirm(`Remove "${el.dataset.name}" from your exercise list? Past workouts keep their data.`)) {
+          Store.removeExercise(el.dataset.name); render();
+        }
+        break;
       case 'export': exportData(); break;
       case 'import': importData(); break;
       case 'reset':
@@ -902,6 +925,39 @@
         const nw = Store.duplicateWorkout(sourceId, date);
         overlay.remove();
         if (nw) { editReturn = 'history'; editingId = nw.id; go('edit'); } // open the copy to tweak
+      }
+    });
+  }
+
+  // ---------- Edit an exercise template (rename + re-tag) ----------
+  function showExerciseEditor(name) {
+    const ex = Store.findExercise(name);
+    if (!ex) return;
+    const overlay = document.createElement('div');
+    overlay.className = 'overlay';
+    overlay.innerHTML = `
+      <div class="pr-card" style="text-align:left">
+        <h2 style="text-align:center; margin:0 0 16px">Edit exercise</h2>
+        <label>Name</label>
+        <input type="text" id="ex-edit-name" value="${esc(ex.name)}" />
+        <label style="margin-top:12px">Muscle group</label>
+        ${muscleSelect('ex-edit-muscle', ex.muscle)}
+        <div class="row" style="gap:10px; margin-top:18px">
+          <button class="btn ghost" style="flex:1" data-exedit="cancel">Cancel</button>
+          <button class="btn primary" style="flex:1" data-exedit="save">Save</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-exedit]');
+      if (e.target === overlay || (b && b.dataset.exedit === 'cancel')) { overlay.remove(); return; }
+      if (b && b.dataset.exedit === 'save') {
+        const newName = overlay.querySelector('#ex-edit-name').value.trim();
+        const muscle = overlay.querySelector('#ex-edit-muscle').value;
+        if (!newName) return;
+        Store.updateExercise(name, newName, muscle);
+        overlay.remove();
+        render();
       }
     });
   }
