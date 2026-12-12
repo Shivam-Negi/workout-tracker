@@ -39,6 +39,21 @@
     const setCount = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
     return `${exCount} exercise${exCount !== 1 ? 's' : ''} · ${setCount} set${setCount !== 1 ? 's' : ''}`;
   }
+  // 754000 → "12:34", 4000000 → "1:06:40"
+  function fmtClock(ms) {
+    const t = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return h ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+  }
+  // How long a finished live workout took, in ms (null if unknown or implausible).
+  function workoutDuration(w) {
+    if (!w.startedAt || !w.finishedAt) return null;
+    const d = w.finishedAt - w.startedAt;
+    return d > 0 && d < 6 * 3600e3 ? d : null;
+  }
+  const fmtMinutes = (ms) => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+
   // Display title: the user's name if given, otherwise the formatted date.
   const workoutTitle = (w) => (w.name && w.name.trim()) ? w.name.trim() : fmtDate(w.date);
 
@@ -518,6 +533,7 @@
             <input class="workout-name" placeholder="Workout name (optional)"
                    value="${esc(active.name || '')}" data-action="edit-name" />
             <div class="muted" style="font-size:13px; margin-top:4px">${fmtDate(active.date)} · ${workoutSummary(active)}</div>
+            <div class="timer-pill" aria-label="Workout time">⏱ <span id="wo-timer" data-start="${active.startedAt || active.createdAt}">${fmtClock(Date.now() - (active.startedAt || active.createdAt))}</span></div>
           </div>
           <button class="btn primary" data-action="finish-workout" style="margin-left:10px">Finish</button>
         </div>
@@ -608,7 +624,7 @@
         ? list.map(w => `
           <div class="card">
             <div class="date">${esc(workoutTitle(w))}</div>
-            <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}${w.bodyweight ? ' · ⚖️ ' + w.bodyweight : ''}</div>
+            <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}${workoutDuration(w) ? ' · ⏱ ' + fmtMinutes(workoutDuration(w)) : ''}${w.bodyweight ? ' · ⚖️ ' + w.bodyweight : ''}</div>
             ${w.exercises.map(ex => `
               <div class="exercise-block">
                 <strong>${muscleDot(exMuscle(ex))}${esc(ex.name)}</strong>
@@ -988,6 +1004,7 @@
         }
         const prs = detectPRs(editable);
         editable.done = true;
+        editable.finishedAt = Date.now();
         Store.upsertWorkout(editable);
         if (prs.length) showPRCelebration(prs); // celebration navigates to history on close
         else go('history');
@@ -1340,6 +1357,13 @@
     };
     input.click();
   }
+
+  // ---------- Workout timer ----------
+  // Tick the elapsed time shown on an in-progress workout (text only, no re-render).
+  setInterval(() => {
+    const el = document.getElementById('wo-timer');
+    if (el) el.textContent = fmtClock(Date.now() - Number(el.dataset.start));
+  }, 1000);
 
   // ---------- Offline badge ----------
   const offlineBadge = document.getElementById('offline-badge');

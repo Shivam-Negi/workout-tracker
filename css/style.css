@@ -414,3 +414,11 @@ button.btn.add-ex-btn { margin-top: 16px; border-style: dashed; color: var(--acc
 .bm-detail-head { margin-bottom: 6px; }
 .bm-ex { display: flex; justify-content: space-between; font-size: 14px; padding: 5px 0; }
 .bm-detail .btn { margin-top: 10px; width: 100%; }
+
+/* Workout timer */
+.timer-pill {
+  display: inline-flex; align-items: center; gap: 4px; margin-top: 8px;
+  padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent);
+}

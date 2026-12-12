@@ -149,6 +149,7 @@ const Store = (() => {
       date: localDate,             // YYYY-MM-DD, local
       bodyweight: lastBodyweight(), // prefill from last recorded (blank on first ever)
       createdAt: now.getTime(),
+      startedAt: now.getTime(),    // only live workouts have this (drives the timer)
       done: false,
       exercises: [],
     };
