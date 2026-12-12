@@ -17,7 +17,9 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
 - Finish recap with PRs and trophies, shareable as an image
 - History calendar with muscle-coloured days, plus a year overview
-- Progress charts you can scrub with a finger, PR markers, estimated 1RM
+- Progress charts you can scrub with a finger, PR markers, estimated 1RM;
+  pick what to chart from a searchable list grouped by muscle (with each
+  exercise's best and a mini trend), or one tap on a recent exercise
 - Trophies for milestones (totals only — no streaks)
 - Light / dark / auto theme and accent colours
 - Backup: share or download your data as JSON, with a reminder when it's

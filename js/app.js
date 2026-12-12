@@ -982,9 +982,8 @@
     if (scrubChart.last !== i) { scrubChart.last = i; buzz(5); }
   }
 
-  // The summary + chart for the current metric/granularity. Rebuilt on its own
-  // (see renderChartRegion) so selecting a metric never rebuilds the chip rows
-  // — that's what used to scroll them back to the start.
+  // The summary + chart for the current metric/granularity. Rebuilt on its
+  // own (see renderChartRegion) when only the range or 1RM line changes.
   function chartRegionHTML() {
     const points = bucketPoints(progressMetric, progressGran);
     const isBw = progressMetric === 'bodyweight';
@@ -1015,10 +1014,113 @@
     const el = document.getElementById('chart-region');
     if (el) el.innerHTML = chartRegionHTML();
   }
-  // Show only exercise metrics for the selected muscle (Body weight always shown).
-  function applyProgressFilter() {
-    document.querySelectorAll('.progress-metrics .ex-metric').forEach(c => {
-      c.hidden = !(progressMuscle === 'All' || c.dataset.muscle === progressMuscle);
+  // Everything the Progress picker shows about each chartable exercise:
+  // muscle, sessions, last date, best weight and a short trend.
+  function progressCatalog() {
+    const done = finishedWorkouts();
+    const map = new Map();
+    for (const w of done) for (const ex of w.exercises) {
+      const best = Math.max(0, ...ex.sets.map(s => Number(s.weight) || 0));
+      if (!best) continue;
+      let it = map.get(ex.name);
+      if (!it) map.set(ex.name, it = { name: ex.name, muscle: exMuscle(ex), sessions: 0, last: '', best: 0, byDate: {} });
+      it.sessions++;
+      if (w.date > it.last) it.last = w.date;
+      it.best = Math.max(it.best, best);
+      it.byDate[w.date] = Math.max(it.byDate[w.date] || 0, best);
+    }
+    const list = [...map.values()].map(it => ({ ...it, trend: Object.keys(it.byDate).sort().slice(-8).map(d => it.byDate[d]) }));
+    const bw = done.filter(w => typeof w.bodyweight === 'number' && w.bodyweight > 0).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const body = bw.length ? { name: 'bodyweight', sessions: bw.length, last: bw[bw.length - 1].date, best: bw[bw.length - 1].bodyweight, trend: bw.slice(-8).map(w => w.bodyweight) } : null;
+    return { list, body };
+  }
+
+  // A tiny trend line for picker rows.
+  function sparkline(values) {
+    if (values.length < 2) return '<svg class="spark" viewBox="0 0 56 20"></svg>';
+    const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
+    const pts = values.map((v, i) => `${(i / (values.length - 1) * 54 + 1).toFixed(1)},${(18 - (v - min) / span * 16).toFixed(1)}`).join(' ');
+    const up = values[values.length - 1] >= values[0];
+    return `<svg class="spark ${up ? 'up' : 'down'}" viewBox="0 0 56 20"><polyline points="${pts}" /></svg>`;
+  }
+
+  const metricLabel = (m) => (m === 'bodyweight' ? 'Body weight' : m);
+  const shortDate = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+  function pickerRow(it, isBody) {
+    const sel = progressMetric === it.name;
+    return `
+      <button class="pm-row ${sel ? 'sel' : ''}" data-metric="${esc(it.name)}" data-muscle="${isBody ? '' : esc(it.muscle)}" data-search="${esc(metricLabel(it.name).toLowerCase())}">
+        <span class="pm-icon">${isBody ? '⚖️' : muscleDot(it.muscle)}</span>
+        <span class="pm-text">
+          <span class="pm-name">${esc(metricLabel(it.name))}</span>
+          <span class="pm-sub">${it.sessions} ${isBody ? 'weigh-in' : 'session'}${it.sessions > 1 ? 's' : ''} · last ${shortDate(it.last)}</span>
+        </span>
+        ${sparkline(it.trend)}
+        <span class="pm-best"><span class="pm-val">${it.best}<small> ${unitLabel()}</small></span><span class="pm-lbl">${isBody ? 'latest' : 'best'}</span></span>
+      </button>`;
+  }
+
+  // Bottom sheet to choose what to chart: search, muscle filter, and a
+  // list grouped by muscle. Replaces the old sideways-scrolling chip rows.
+  function openMetricPicker() {
+    const { list, body } = progressCatalog();
+    const muscles = MUSCLES.filter(m => list.some(it => it.muscle === m));
+    if (!muscles.includes(progressMuscle)) progressMuscle = 'All';
+    const groups = muscles.map(m => `
+      <div class="pm-group" data-muscle="${m}">
+        <div class="pm-head">${muscleDot(m)}${m}</div>
+        ${list.filter(it => it.muscle === m).sort((a, b) => (a.last < b.last ? 1 : -1)).map(it => pickerRow(it)).join('')}
+      </div>`).join('');
+    UI.sheet({
+      title: 'Choose what to chart',
+      className: 'metric-sheet',
+      html: `
+        <div class="pm-top">
+          <input class="pm-search" type="search" placeholder="Search exercises…" autocomplete="off" />
+          <div class="chips pm-filters">
+            ${['All', ...muscles].map(m => `<button class="chip filter-chip ${m === progressMuscle ? 'sel' : ''}" data-muscle="${m}">${m === 'All' ? 'All' : muscleDot(m) + m}</button>`).join('')}
+          </div>
+        </div>
+        <div class="pm-list">
+          ${body ? `<div class="pm-group pm-body">${pickerRow(body, true)}</div>` : ''}
+          ${groups}
+          <p class="muted center pm-empty" hidden>No exercises match.</p>
+        </div>`,
+      onMount(el, api) {
+        const search = el.querySelector('.pm-search');
+        const apply = () => {
+          const q = search.value.trim().toLowerCase();
+          let any = false;
+          el.querySelectorAll('.pm-group').forEach(g => {
+            let shown = 0;
+            g.querySelectorAll('.pm-row').forEach(r => {
+              const isBody = !r.dataset.muscle;
+              const ok = (!q || r.dataset.search.includes(q)) && (isBody ? progressMuscle === 'All' : progressMuscle === 'All' || r.dataset.muscle === progressMuscle);
+              r.hidden = !ok; if (ok) shown++;
+            });
+            g.hidden = !shown; if (shown) any = true;
+          });
+          el.querySelector('.pm-empty').hidden = any;
+        };
+        apply();
+        search.addEventListener('input', apply);
+        el.addEventListener('click', (e) => {
+          const f = e.target.closest('.filter-chip');
+          if (f) {
+            progressMuscle = f.dataset.muscle;
+            el.querySelectorAll('.pm-filters .filter-chip').forEach(c => c.classList.toggle('sel', c === f));
+            apply();
+            return;
+          }
+          const row = e.target.closest('.pm-row');
+          if (row) { progressMetric = row.dataset.metric; buzz(15); api.close(); render(); }
+        });
+        // Start at the selected row.
+        // Start at the selected row if it's further down (search stays pinned).
+        const selRow = el.querySelector('.pm-row.sel:not([hidden])');
+        if (selRow) el.scrollTop = Math.max(0, selRow.offsetTop - el.clientHeight / 2);
+      },
     });
   }
 
@@ -1027,40 +1129,41 @@
     if (!done.length) {
       return `<div class="empty"><div class="big">📈</div><p>Finish some workouts to see progress.</p></div>`;
     }
-
-    // Chartable exercises (those with any weight) + their muscle group.
-    const exNames = [...new Set(
-      done.flatMap(w => w.exercises.filter(ex => ex.sets.some(s => s.weight > 0)).map(ex => ex.name))
-    )].sort();
-    const exMuscleOf = {};
-    for (const w of done) for (const ex of w.exercises) if (exNames.includes(ex.name) && !exMuscleOf[ex.name]) exMuscleOf[ex.name] = exMuscle(ex);
-    const hasBw = done.some(w => typeof w.bodyweight === 'number' && w.bodyweight > 0);
-
-    if (!hasBw && !exNames.length) {
+    const { list, body } = progressCatalog();
+    if (!body && !list.length) {
       return `<div class="empty"><div class="big">📈</div><p>Log some weights (or your body weight) to see charts.</p></div>`;
     }
     // Keep the selected metric valid.
-    const validMetric = progressMetric === 'bodyweight' ? hasBw : exNames.includes(progressMetric);
-    if (!validMetric) progressMetric = hasBw ? 'bodyweight' : exNames[0];
+    const current = progressMetric === 'bodyweight' ? body : list.find(it => it.name === progressMetric);
+    if (!current) progressMetric = body ? 'bodyweight' : [...list].sort((a, b) => (a.last < b.last ? 1 : -1))[0].name;
+    const cur = progressMetric === 'bodyweight' ? body : list.find(it => it.name === progressMetric);
+    const isBody = progressMetric === 'bodyweight';
 
-    const presentMuscles = MUSCLES.filter(m => exNames.some(n => exMuscleOf[n] === m));
-    const filters = presentMuscles.length
-      ? `<div class="chips scroll-x progress-filters">
-           ${['All', ...presentMuscles].map(m =>
-             `<button class="chip filter-chip ${m === progressMuscle ? 'sel' : ''}" data-action="progress-filter" data-muscle="${m}">${m === 'All' ? 'All' : muscleDot(m) + m}</button>`).join('')}
-         </div>` : '';
+    // Quick switch: body weight + the exercises you trained most recently.
+    // (The one being charted is already on the big button, so it's left out.)
+    const others = [...(body ? [body] : []), ...[...list].sort((a, b) => (a.last < b.last ? 1 : -1))]
+      .filter(it => it.name !== progressMetric).slice(0, 4);
+    const quick = others.map(it => {
+      const b = it.name === 'bodyweight';
+      return `<button class="chip quick-metric ${it.name === progressMetric ? 'sel' : ''}" data-action="progress-metric" data-metric="${esc(it.name)}">${b ? '<i class="qm-emoji">⚖️</i>' : muscleDot(it.muscle)}<span>${esc(metricLabel(it.name))}</span></button>`;
+    }).join('');
 
-    const bwChip = hasBw
-      ? `<button class="chip metric-bw ${progressMetric === 'bodyweight' ? 'sel' : ''}" data-action="progress-metric" data-metric="bodyweight">⚖️ Body weight</button>` : '';
-    const exChips = exNames.map(n =>
-      `<button class="chip ex-metric ${n === progressMetric ? 'sel' : ''}" data-action="progress-metric" data-metric="${esc(n)}" data-muscle="${esc(exMuscleOf[n])}">${muscleDot(exMuscleOf[n])}${esc(n)}</button>`).join('');
     const grans = ['day', 'week', 'month'].map(g =>
       `<button class="seg ${g === progressGran ? 'on' : ''}" data-action="progress-gran" data-gran="${g}">${g[0].toUpperCase() + g.slice(1)}</button>`).join('');
+    const total = list.length + (body ? 1 : 0);
 
     return `
       <div class="card">
-        ${filters}
-        <div class="chips scroll-x progress-metrics">${bwChip}${exChips}</div>
+        <button class="metric-picker" data-action="open-metric-picker">
+          <span class="pm-icon big">${isBody ? '⚖️' : muscleDot(cur.muscle)}</span>
+          <span class="pm-text">
+            <span class="pm-name">${esc(metricLabel(progressMetric))}</span>
+            <span class="pm-sub">${isBody ? `${cur.sessions} weigh-in${cur.sessions > 1 ? 's' : ''} · last ${shortDate(cur.last)}`
+              : `${esc(cur.muscle)} · ${cur.sessions} session${cur.sessions > 1 ? 's' : ''} · best ${cur.best} ${unitLabel()}`}</span>
+          </span>
+          <span class="pm-change">${total > 1 ? `All ${total}` : ''} <span class="chev">▾</span></span>
+        </button>
+        ${total > 1 ? `<div class="quick-metrics">${quick}</div>` : ''}
         <div class="seg-group">${grans}</div>
         <div id="chart-region">${chartRegionHTML()}</div>
       </div>
@@ -1353,7 +1456,6 @@
     }
     lastRenderedView = currentView;
     moveTabIndicator();
-    applyProgressFilter();    // re-apply Progress muscle filter
     app.querySelectorAll('.ex-note').forEach(autoGrow);
   }
 
@@ -1614,12 +1716,8 @@
       // ---- Progress ----
       // These update in place (toggle classes + rebuild only the chart region),
       // so the horizontal chip rows never rebuild and keep their scroll position.
-      case 'progress-metric':
-        progressMetric = el.dataset.metric;
-        document.querySelectorAll('.progress-metrics .chip')
-          .forEach(c => c.classList.toggle('sel', c.dataset.metric === progressMetric));
-        renderChartRegion();
-        break;
+      case 'progress-metric': progressMetric = el.dataset.metric; buzz(15); render(); break;
+      case 'open-metric-picker': openMetricPicker(); break;
       case 'progress-gran':
         progressGran = el.dataset.gran;
         document.querySelectorAll('.seg-group .seg')
@@ -1629,12 +1727,6 @@
       case 'trophy': showTrophy(el.dataset.id); break;
       case 'toggle-trophies': showAllTrophies = !showAllTrophies; render(); break;
       case 'toggle-e1rm': showE1rmLine = !showE1rmLine; renderChartRegion(); break;
-      case 'progress-filter':
-        progressMuscle = el.dataset.muscle;
-        document.querySelectorAll('.progress-filters .filter-chip')
-          .forEach(c => c.classList.toggle('sel', c.dataset.muscle === progressMuscle));
-        applyProgressFilter();
-        break;
 
       // ---- Settings ----
       case 'set-unit': changeUnit(el.dataset.unit); break;
@@ -2271,8 +2363,8 @@
         break;
       case 'progress':
         add('granularity', '[data-action="progress-gran"]:not(.on)', 'Switch to Week or Month to see the bigger picture.');
-        add('muscle-filter', '[data-action="progress-filter"]:not(.on):not(.sel)', 'Filter your exercises by muscle here.');
-        add('metric', '[data-action="progress-metric"]', 'Tap an exercise to see its progress chart.');
+        add('metric-picker', '.metric-picker', 'Tap here to chart any exercise — search it or filter by muscle.');
+        add('quick-metric', '.quick-metric:not(.sel)', 'Your recent exercises — one tap to switch the chart.');
         add('trophies', '[data-action="trophy"]', 'Trophies! Tap one to see how to unlock it 🏆');
         break;
       case 'settings':
