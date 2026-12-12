@@ -193,7 +193,7 @@ const Store = (() => {
   }
 
   // ---- Settings ----
-  const DEFAULT_SETTINGS = { weeklyGoal: 4 }; // target workouts per week
+  const DEFAULT_SETTINGS = { weeklyGoal: 4, theme: 'dark' }; // weeklyGoal = target workouts per week
   function getSettings() {
     return { ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) };
   }

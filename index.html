@@ -22,6 +22,15 @@
 
   <link rel="icon" href="./icons/icon.svg" />
   <link rel="stylesheet" href="./css/style.css" />
+  <!-- Apply the saved theme before first paint so there's no dark/light flash. -->
+  <script>
+    try {
+      var s = JSON.parse(localStorage.getItem('wt.settings') || '{}');
+      var light = s.theme === 'light' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+      document.documentElement.dataset.theme = light ? 'light' : 'dark';
+      if (s.accent) document.documentElement.style.setProperty('--accent', s.accent);
+    } catch (e) {}
+  </script>
 </head>
 <body>
   <!-- App shell: header + a container each view renders into + a bottom tab bar -->

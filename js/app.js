@@ -26,6 +26,8 @@
     Arms: '#c14fff', Legs: '#35c98a', Core: '#e6c84f', Other: '#8a94a6',
   };
   const muscleColor = (m) => MUSCLE_COLOR[m] || MUSCLE_COLOR.Other;
+  // Accent colours offered in Settings (the first is the default).
+  const ACCENTS = ['#4f8cff', '#8b5cf6', '#ec4899', '#f97316', '#14b8a6', '#22c55e'];
   const muscleDot = (m) => `<span class="mdot" style="background:${muscleColor(m)}"></span>`;
   // Muscle of a logged exercise: its own tag, else looked up from the template.
   const exMuscle = (ex) => ex.muscle || (Store.findExercise(ex.name)?.muscle) || 'Other';
@@ -960,7 +962,20 @@
             </div>
           </div>`).join('')}
       </div>`).join('');
+    const st = Store.getSettings();
+    const themeSeg = ['auto', 'dark', 'light'].map(t =>
+      `<button class="seg ${st.theme === t ? 'on' : ''}" data-action="set-theme" data-theme="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('');
+    const swatches = ACCENTS.map(c =>
+      `<button class="swatch ${c.toLowerCase() === (st.accent || ACCENTS[0]).toLowerCase() ? 'sel' : ''}" style="--sw:${c}" data-action="set-accent" data-color="${c}" aria-label="Accent ${c}"></button>`).join('');
     return `
+      <div class="card">
+        <h2>Appearance</h2>
+        <label>Theme</label>
+        <div class="seg-group" style="margin:0 0 14px">${themeSeg}</div>
+        <label>Accent colour</label>
+        <div class="swatches">${swatches}</div>
+      </div>
+
       <div class="card">
         <h2>Weekly goal</h2>
         <p class="muted" style="font-size:13px; margin-top:0">How many workouts you're aiming for each week. Drives the ring on the Today tab.</p>
@@ -1293,6 +1308,8 @@
         break;
 
       // ---- Settings ----
+      case 'set-theme': Store.setSetting('theme', el.dataset.theme); applyTheme(); render(); break;
+      case 'set-accent': Store.setSetting('accent', el.dataset.color); applyTheme(); render(); break;
       case 'goal-inc': Store.setSetting('weeklyGoal', clamp(Store.getSettings().weeklyGoal + 1, 1, 14)); render(); break;
       case 'goal-dec': Store.setSetting('weeklyGoal', clamp(Store.getSettings().weeklyGoal - 1, 1, 14)); render(); break;
       case 'add-template': {
@@ -1643,6 +1660,22 @@
     const el = document.getElementById('wo-timer');
     if (el) el.textContent = fmtClock(Date.now() - Number(el.dataset.start));
   }, 1000);
+
+  // ---------- Theme ----------
+  // Resolve auto/dark/light, set the accent, and tint the phone's status bar.
+  function applyTheme() {
+    const { theme = 'dark', accent } = Store.getSettings();
+    const light = theme === 'light' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: light)').matches);
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    if (accent) document.documentElement.style.setProperty('--accent', accent);
+    else document.documentElement.style.removeProperty('--accent');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  }
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+    if (Store.getSettings().theme === 'auto') applyTheme();
+  });
+  applyTheme();
 
   // ---------- Offline badge ----------
   const offlineBadge = document.getElementById('offline-badge');
