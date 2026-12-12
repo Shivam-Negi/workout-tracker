@@ -55,7 +55,10 @@
     const d = w.finishedAt - w.startedAt;
     return d > 0 && d < 6 * 3600e3 ? d : null;
   }
-  const fmtMinutes = (ms) => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+  const fmtMinutes = (ms) => {
+    const m = Math.round(ms / 60000);
+    return m < 1 ? '<1 min' : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+  };
 
   // Display title: the user's name if given, otherwise the formatted date.
   const workoutTitle = (w) => (w.name && w.name.trim()) ? w.name.trim() : fmtDate(w.date);
@@ -115,7 +118,8 @@
       for (const s of ex.sets)
         bestNow[ex.name] = Math.max(bestNow[ex.name] || 0, s.weight || 0);
     return Object.entries(bestNow)
-      .filter(([name, w]) => w > 0 && w > (prev[name] || 0))
+      // Only an exercise you've logged before can set a record.
+      .filter(([name, w]) => w > 0 && prev[name] != null && w > prev[name])
       .map(([name, weight]) => ({ name, weight }));
   }
 
@@ -1723,7 +1727,7 @@
           <div class="recap-emoji">${d.prs.length ? '🏆' : '💪'}</div>
           <div class="recap-kicker">${fresh ? 'Workout complete' : 'Workout recap'}</div>
           <h2 class="recap-title">${esc(workoutTitle(w))}</h2>
-          <div class="muted">${fmtDate(w.date)}</div>
+          <div class="muted">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}</div>
         </div>
         <div class="recap-stats">
           ${d.stats.map(s => `<div class="recap-stat"><div class="recap-num">${esc(s.value)}</div><div class="recap-lbl">${esc(s.label)}</div></div>`).join('')}
@@ -1765,7 +1769,7 @@
           try {
             const blob = await ShareImage.render({
               title: workoutTitle(w),
-              subtitle: fmtDate(w.date),
+              subtitle: `${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}`,
               stats: d.stats,
               muscles: d.muscles,
               prs: d.prs.map(p => ({ name: p.name, value: `${p.weight} ${unitLabel()}` })),
