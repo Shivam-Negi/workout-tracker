@@ -188,11 +188,64 @@
   //  handlers operate on editableWorkout() (active OR the one being
   //  edited), so this markup doesn't care which workout it's editing.
   // ==================================================================
+  // ---------- "last time" lookup ----------
+  // The most recent other finished workout (on or before this one's date)
+  // that included this exercise, with its non-empty sets.
+  function lastTimeFor(name, workout, pool) {
+    let best = null;
+    for (const w of pool) {
+      if (w.id === workout.id || w.date > workout.date) continue;
+      const ex = w.exercises.find(e => e.name === name);
+      if (!ex) continue;
+      if (!best || w.date > best.w.date || (w.date === best.w.date && w.createdAt > best.w.createdAt)) best = { w, ex };
+    }
+    if (!best) return null;
+    return { date: best.w.date, sets: best.ex.sets.filter(s => s.reps || s.weight) };
+  }
+  const weightStep = () => 2.5;
+  const isNum = (v) => typeof v === 'number' && !Number.isNaN(v);
+  // Did this set beat the same-numbered set from last time?
+  function beatsLast(set, prev) {
+    if (!prev || !isNum(set.weight) || !isNum(set.reps)) return false;
+    const pw = prev.weight || 0, pr = prev.reps || 0;
+    return set.weight > pw || (set.weight === pw && set.reps > pr);
+  }
+  const fmtSet = (s) => `${s.reps || 0}×${s.weight || 0}`;
+
+  function stepper(field, value, placeholder, exIndex, si) {
+    const label = field === 'reps' ? 'reps' : 'weight';
+    return `
+      <div class="stepper">
+        <button class="step" data-action="step" data-field="${field}" data-d="-1" data-ex="${exIndex}" data-si="${si}" aria-label="Less ${label}">−</button>
+        <input type="number" inputmode="${field === 'reps' ? 'numeric' : 'decimal'}" placeholder="${esc(placeholder)}"
+               value="${value ?? ''}" data-action="set-input" data-ex="${exIndex}" data-si="${si}" data-field="${field}" aria-label="${label}" />
+        <button class="step" data-action="step" data-field="${field}" data-d="1" data-ex="${exIndex}" data-si="${si}" aria-label="More ${label}">+</button>
+      </div>`;
+  }
+
+  function setRow(set, si, exIndex, prev) {
+    return `
+      <div class="set-swipe">
+        <div class="swipe-bg"><span class="sb-done">✓ Done</span><span class="sb-del">Delete</span></div>
+        <div class="set-row ${set.done ? 'done' : ''}" data-ex="${exIndex}" data-si="${si}"
+             ${prev ? `data-prev-reps="${prev.reps || 0}" data-prev-weight="${prev.weight || 0}"` : ''}>
+          <span class="setno">${si + 1}</span>
+          ${stepper('reps', set.reps, prev ? prev.reps || 'reps' : 'reps', exIndex, si)}
+          ${stepper('weight', set.weight, prev ? prev.weight || 'kg' : 'kg', exIndex, si)}
+          <button class="check ${set.done ? 'on' : ''}" data-action="toggle-set-done" data-ex="${exIndex}" data-si="${si}" aria-label="Mark set done">✓</button>
+          <span class="beat-tag" ${beatsLast(set, prev) ? '' : 'hidden'} title="Beat last time">▲</span>
+        </div>
+      </div>`;
+  }
+
   function exerciseBlocks(workout) {
     if (!workout.exercises.length) return `<p class="muted">Add an exercise below to begin.</p>`;
-    return workout.exercises.map((ex, exIndex) => {
+    const pool = finishedWorkouts();
+    const showHint = !Store.getSettings().swipeHintSeen && workout.exercises.some(ex => ex.sets.length);
+    return (showHint ? `<p class="hint">Tip: swipe a set → to tick it, ← to delete it.</p>` : '') + workout.exercises.map((ex, exIndex) => {
       const allDone = ex.sets.length && ex.sets.every(s => s.done);
       const isFirst = exIndex === 0, isLast = exIndex === workout.exercises.length - 1;
+      const last = lastTimeFor(ex.name, workout, pool);
       return `
       <div class="exercise-block ${allDone ? 'ex-done' : ''}">
         <div class="row spread">
@@ -203,17 +256,9 @@
             <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
           </div>
         </div>
+        ${last && last.sets.length ? `<div class="last-time">Last · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')}</div>` : ''}
         <div class="stack" style="margin-top:10px">
-          ${ex.sets.map((set, si) => `
-            <div class="set-row ${set.done ? 'done' : ''}">
-              <span class="setno">${si + 1}</span>
-              <input type="number" inputmode="numeric" placeholder="reps"
-                     value="${set.reps ?? ''}" data-action="set-input" data-ex="${exIndex}" data-si="${si}" data-field="reps" />
-              <input type="number" inputmode="decimal" placeholder="weight"
-                     value="${set.weight ?? ''}" data-action="set-input" data-ex="${exIndex}" data-si="${si}" data-field="weight" />
-              <button class="check ${set.done ? 'on' : ''}" data-action="toggle-set-done" data-ex="${exIndex}" data-si="${si}" aria-label="Mark set done">✓</button>
-              <button class="icon" data-action="remove-set" data-ex="${exIndex}" data-si="${si}" aria-label="Remove set">✕</button>
-            </div>`).join('')}
+          ${ex.sets.map((set, si) => setRow(set, si, exIndex, last && last.sets[si])).join('')}
         </div>
         <div class="row" style="gap:10px; margin-top:10px">
           <button class="btn ghost" style="flex:1" data-action="add-set" data-ex="${exIndex}">+ Add set</button>
@@ -314,6 +359,44 @@
       target.sets.splice(Math.min(setIndex, target.sets.length), 0, removed);
       Store.upsertWorkout(w);
     });
+  }
+
+  function toggleSetDone(workout, exIndex, setIndex) {
+    const set = workout.exercises[exIndex].sets[setIndex];
+    set.done = !set.done;
+    Store.upsertWorkout(workout);
+    if (set.done) buzz(50); // haptic feedback on completing a set
+    render();
+  }
+
+  // Show/hide the ▲ "beat last time" tag on a set row without re-rendering.
+  function refreshBeat(row, set) {
+    const tag = row && row.querySelector('.beat-tag');
+    if (!tag || row.dataset.prevWeight == null) return;
+    tag.hidden = !beatsLast(set, { reps: +row.dataset.prevReps, weight: +row.dataset.prevWeight });
+  }
+
+  // One −/+ press. Updates the input + storage in place (no re-render), so
+  // holding the button can repeat. An empty field first fills with last
+  // time's value (shown as its placeholder) instead of counting from 0.
+  function stepValue(btn) {
+    const w = editableWorkout();
+    if (!w) return;
+    const { field, ex, si } = btn.dataset;
+    const set = w.exercises[+ex] && w.exercises[+ex].sets[+si];
+    if (!set) return;
+    const input = btn.parentElement.querySelector('input');
+    const step = field === 'weight' ? weightStep() : 1;
+    const hint = Number(input.placeholder);
+    let next;
+    if (!isNum(set[field]) && hint > 0) next = hint;
+    else next = Math.max(0, (isNum(set[field]) ? set[field] : 0) + step * Number(btn.dataset.d));
+    next = Math.round(next * 100) / 100;
+    set[field] = next;
+    input.value = next;
+    Store.upsertWorkout(w);
+    refreshBeat(btn.closest('.set-row'), set);
+    buzz(8);
   }
 
   // Apply the muscle filter + search to the picker chips, without a full
@@ -810,13 +893,12 @@
         Store.upsertWorkout(editable); render(); break;
       }
       case 'remove-set': removeSet(editable, +el.dataset.ex, +el.dataset.si); break;
-      case 'toggle-set-done': {
-        const set = editable.exercises[+el.dataset.ex].sets[+el.dataset.si];
-        set.done = !set.done;
-        Store.upsertWorkout(editable);
-        if (set.done) buzz(50); // haptic feedback on completing a set
-        render(); break;
-      }
+      case 'toggle-set-done': toggleSetDone(editable, +el.dataset.ex, +el.dataset.si); break;
+      case 'step':
+        // Pointer presses are handled in pointerdown (with hold-to-repeat);
+        // only keyboard "clicks" (detail 0) step here.
+        if (e.detail === 0) stepValue(el);
+        break;
       case 'exercise-done': {
         // Toggle the whole exercise: mark all its sets done, or clear them.
         const ex = editable.exercises[+el.dataset.ex];
@@ -979,6 +1061,7 @@
       const set = w.exercises[+el.dataset.ex].sets[+el.dataset.si];
       set[el.dataset.field] = el.value === '' ? '' : Number(el.value);
       Store.upsertWorkout(w);
+      refreshBeat(el.closest('.set-row'), set);
     } else if (el.dataset.action === 'edit-name') {
       w.name = el.value;
       Store.upsertWorkout(w);
@@ -990,6 +1073,90 @@
       Store.upsertWorkout(w);
     }
   });
+
+  // ==================================================================
+  //  GESTURES on set rows
+  //  - press and hold −/+ to keep stepping
+  //  - swipe a set right to tick it, left to delete it
+  //  The row has touch-action: pan-y, so vertical drags still scroll the
+  //  page and only horizontal drags reach us.
+  // ==================================================================
+  let hold = null;        // { timeout, interval } while a −/+ is held
+  let swipe = null;       // in-progress swipe state
+  let suppressClick = false;
+  const SWIPE_AT = 80;    // px past which releasing triggers the action
+
+  function stopHold() {
+    if (!hold) return;
+    clearTimeout(hold.timeout); clearInterval(hold.interval);
+    hold = null;
+  }
+
+  app.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    const stepBtn = e.target.closest('.step');
+    if (stepBtn) {
+      stopHold();
+      stepValue(stepBtn);
+      hold = { timeout: setTimeout(() => { if (hold) hold.interval = setInterval(() => stepValue(stepBtn), 90); }, 420) };
+    }
+    const row = e.target.closest('.set-row');
+    if (row) swipe = { row, id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, active: false, armed: false };
+  });
+
+  app.addEventListener('pointermove', (e) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const dx = e.clientX - swipe.x0, dy = e.clientY - swipe.y0;
+    if (!swipe.active) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; stopHold(); return; }
+      if (Math.abs(dx) < 12) return;
+      swipe.active = true;
+      stopHold();
+      swipe.row.setPointerCapture(e.pointerId);
+      swipe.row.classList.add('dragging');
+      if (document.activeElement && swipe.row.contains(document.activeElement)) document.activeElement.blur();
+    }
+    swipe.dx = dx;
+    swipe.row.style.transform = `translateX(${dx}px)`;
+    const wrap = swipe.row.parentElement;
+    wrap.classList.toggle('to-done', dx > 0);
+    wrap.classList.toggle('to-del', dx < 0);
+    const armed = Math.abs(dx) > SWIPE_AT;
+    if (armed !== swipe.armed) { swipe.armed = armed; wrap.classList.toggle('armed', armed); if (armed) buzz(12); }
+  });
+
+  function endSwipe() {
+    stopHold();
+    if (!swipe) return;
+    const s = swipe;
+    swipe = null;
+    if (!s.active) return;
+    suppressClick = true;                       // the release must not also "click"
+    setTimeout(() => { suppressClick = false; }, 60);
+    const { row } = s;
+    const w = editableWorkout();
+    const exI = +row.dataset.ex, si = +row.dataset.si;
+    row.classList.remove('dragging');
+    const markSeen = () => { if (!Store.getSettings().swipeHintSeen) Store.setSetting('swipeHintSeen', true); };
+    if (s.dx > SWIPE_AT && w) {
+      markSeen();
+      toggleSetDone(w, exI, si);
+    } else if (s.dx < -SWIPE_AT && w) {
+      markSeen();
+      row.style.transform = 'translateX(-110%)';
+      setTimeout(() => removeSet(w, exI, si), 160);
+    } else {
+      row.style.transform = '';
+      row.parentElement.classList.remove('to-done', 'to-del', 'armed');
+    }
+  }
+  // On window, so releasing outside the list still ends a hold or swipe.
+  window.addEventListener('pointerup', endSwipe);
+  window.addEventListener('pointercancel', endSwipe);
+  // Swallow the click that follows a swipe (capture phase, before the handlers).
+  app.addEventListener('click', (e) => {
+    if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; }
+  }, true);
 
   // ---------- PR celebration ----------
   function showPRCelebration(prs) {

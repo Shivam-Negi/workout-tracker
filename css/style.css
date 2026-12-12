@@ -120,7 +120,12 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 label { font-size: 13px; color: var(--text-dim); display: block; margin-bottom: 5px; }
 
 /* ---- Set rows in the active workout ---- */
-.set-row { display: grid; grid-template-columns: 22px 1fr 1fr 40px 28px; gap: 8px; align-items: center; }
+.set-row {
+  position: relative; display: grid; grid-template-columns: 18px 1fr 1fr 42px; gap: 6px; align-items: center;
+  background: var(--surface); touch-action: pan-y;
+  transition: transform .2s ease;
+}
+.set-row.dragging { transition: none; }
 .set-row .setno { color: var(--text-dim); font-variant-numeric: tabular-nums; text-align: center; }
 /* A completed set dims its inputs and shows a green tick */
 .set-row.done input { opacity: 0.55; }
@@ -335,3 +340,50 @@ button.btn.add-ex-btn { margin-top: 16px; border-style: dashed; color: var(--acc
   background: none; border: none; color: var(--accent); font: inherit; font-weight: 700;
   padding: 4px 6px; cursor: pointer; flex: none;
 }
+
+/* ------------------------------------------------------------------
+   Set entry: steppers, last-time, swipe-to-act
+------------------------------------------------------------------ */
+.stepper {
+  display: grid; grid-template-columns: 30px 1fr 30px; align-items: center;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+}
+.stepper input {
+  border: none; background: transparent; border-radius: 0; padding: 10px 0;
+  text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 0;
+  -moz-appearance: textfield;
+}
+.stepper input::-webkit-outer-spin-button,
+.stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.stepper input::placeholder { color: var(--text-dim); opacity: .55; font-weight: 500; }
+.stepper input:focus { outline: none; }
+.stepper:focus-within { border-color: var(--accent); }
+.step {
+  height: 40px; border: none; background: transparent; color: var(--accent);
+  font-size: 20px; font-weight: 600; cursor: pointer; padding: 0;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.step:active { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+
+.last-time { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+.hint {
+  font-size: 12px; color: var(--text-dim); margin: 0 0 12px; padding: 8px 10px;
+  border: 1px dashed var(--border); border-radius: 10px; text-align: center;
+}
+.beat-tag {
+  position: absolute; top: 0; left: 0; font-size: 8px; line-height: 1;
+  background: var(--good); color: #fff; border-radius: 6px; padding: 2px 4px; pointer-events: none;
+}
+
+.set-swipe { position: relative; border-radius: 10px; overflow: hidden; }
+.swipe-bg {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 16px; font-size: 13px; font-weight: 700; color: #fff; border-radius: 10px;
+  opacity: 0; transition: background-color .15s ease;
+}
+.set-swipe.to-done .swipe-bg, .set-swipe.to-del .swipe-bg { opacity: 1; }
+.set-swipe.to-done .swipe-bg { background: color-mix(in srgb, var(--good) 45%, var(--surface-2)); }
+.set-swipe.to-del .swipe-bg { background: color-mix(in srgb, var(--danger) 45%, var(--surface-2)); }
+.set-swipe.to-done.armed .swipe-bg { background: var(--good); }
+.set-swipe.to-del.armed .swipe-bg { background: var(--danger); }
+.set-swipe.to-done .sb-del, .set-swipe.to-del .sb-done { visibility: hidden; }
