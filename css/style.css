@@ -567,3 +567,21 @@ html[data-dir=back]::view-transition-new(main) { animation-name: vt-in-left; }
   background: var(--sw); box-shadow: 0 0 0 1px var(--border); transition: transform .15s ease;
 }
 .swatch.sel { border-color: var(--surface); box-shadow: 0 0 0 2px var(--sw); transform: scale(1.08); }
+
+/* ------------------------------------------------------------------
+   Routines
+------------------------------------------------------------------ */
+.routine-row {
+  display: flex; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  margin: 0 -16px; padding: 2px 16px 6px; scroll-snap-type: x mandatory;
+}
+.routine-card {
+  flex: 0 0 140px; scroll-snap-align: start; text-align: left; font: inherit; color: var(--text);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 22%, var(--surface-2)), var(--surface-2));
+  border: 1px solid var(--border); border-radius: 16px; padding: 14px; cursor: pointer;
+  transition: transform .12s ease;
+}
+.routine-card:active { transform: scale(.96); }
+.routine-name { font-weight: 800; font-size: 16px; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.routine-dots { height: 10px; margin-bottom: 6px; }
+.routine-meta { font-size: 12px; color: var(--text-dim); }

@@ -19,6 +19,7 @@ const Store = (() => {
     workouts: 'wt.workouts',   // array of completed/active workouts
     exercises: 'wt.exercises', // array of exercise template names
     settings: 'wt.settings',   // app preferences (e.g. weekly goal)
+    routines: 'wt.routines',   // saved workout plans to start from
   };
 
   // --- low-level read/write helpers ---
@@ -192,6 +193,53 @@ const Store = (() => {
     return upsertWorkout(workout);
   }
 
+  // ---- Routines ----
+  // Shape: { id, name, exercises: [ { name, muscle, sets: [ { reps, weight } ] } ] }
+  function getRoutines() {
+    return read(KEYS.routines, []);
+  }
+  function setRoutines(list) {
+    write(KEYS.routines, list);
+  }
+  // Save a workout's exercises (non-empty sets only) as a new routine.
+  function saveRoutineFrom(workout, name) {
+    const routine = {
+      id: uid(),
+      name: String(name).trim() || 'Routine',
+      exercises: workout.exercises
+        .map(ex => ({
+          name: ex.name,
+          muscle: ex.muscle,
+          sets: ex.sets.filter(s => s.reps || s.weight).map(s => ({ reps: s.reps, weight: s.weight })),
+        }))
+        .filter(ex => ex.sets.length),
+    };
+    setRoutines([...getRoutines(), routine]);
+    return routine;
+  }
+  function renameRoutine(id, name) {
+    const list = getRoutines();
+    const r = list.find(x => x.id === id);
+    if (r && String(name).trim()) { r.name = String(name).trim(); setRoutines(list); }
+  }
+  function deleteRoutine(id) {
+    setRoutines(getRoutines().filter(r => r.id !== id));
+  }
+  // Start today's workout pre-filled from a routine (sets un-ticked).
+  function startFromRoutine(id) {
+    const r = getRoutines().find(x => x.id === id);
+    if (!r) return null;
+    const w = startWorkout();
+    w.name = r.name;
+    w.routineId = r.id;
+    w.exercises = r.exercises.map(ex => ({
+      name: ex.name,
+      muscle: ex.muscle,
+      sets: ex.sets.map(s => ({ reps: s.reps, weight: s.weight, done: false })),
+    }));
+    return upsertWorkout(w);
+  }
+
   // ---- Settings ----
   const DEFAULT_SETTINGS = { weeklyGoal: 4, theme: 'dark' }; // weeklyGoal = target workouts per week
   function getSettings() {
@@ -212,6 +260,7 @@ const Store = (() => {
       exportedAt: new Date().toISOString(),
       exercises: getExercises(),
       workouts: getWorkouts(),
+      routines: getRoutines(),
       settings: getSettings(),
     }, null, 2);
   }
@@ -220,6 +269,7 @@ const Store = (() => {
     if (!Array.isArray(data.workouts)) throw new Error('No workouts array in file');
     write(KEYS.workouts, data.workouts);
     if (Array.isArray(data.exercises)) write(KEYS.exercises, data.exercises);
+    if (Array.isArray(data.routines)) write(KEYS.routines, data.routines);
     if (data.settings && typeof data.settings === 'object') write(KEYS.settings, data.settings);
   }
   // Erase only this app's keys (not anything else on the origin).
@@ -231,6 +281,7 @@ const Store = (() => {
     getExercises, findExercise, addExercise, updateExercise, removeExercise, setExercises,
     getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
     getActiveWorkout, startWorkout, startWorkoutOn, duplicateWorkout, lastBodyweight,
+    getRoutines, setRoutines, saveRoutineFrom, renameRoutine, deleteRoutine, startFromRoutine,
     getSettings, setSetting,
     exportAll, importAll, clearAll,
     uid,

@@ -533,11 +533,25 @@
             <button class="btn danger ghost block" style="margin-top:10px" data-action="delete-workout" data-id="${todayDone.id}">Delete today's workout</button>
           </div>`;
       }
-      return dash + `
-        <div class="card center">
-          <p class="muted">No workout in progress.</p>
-          <button class="btn primary block" data-action="start-workout">Start a workout</button>
-        </div>`;
+      const routines = Store.getRoutines();
+      const routineCards = routines.map(r => {
+        const muscles = [...new Set(r.exercises.map(ex => ex.muscle || Store.findExercise(ex.name)?.muscle || 'Other'))];
+        return `
+          <button class="routine-card" data-action="start-routine" data-id="${r.id}">
+            <div class="routine-name">${esc(r.name)}</div>
+            <div class="routine-dots">${muscles.map(muscleDot).join('')}</div>
+            <div class="routine-meta">${r.exercises.length} exercise${r.exercises.length !== 1 ? 's' : ''}</div>
+          </button>`;
+      }).join('');
+      return `${dashboardCard()}
+        <div class="card">
+          <h2>Start a workout</h2>
+          ${routines.length
+            ? `<div class="routine-row">${routineCards}</div>`
+            : `<p class="muted" style="font-size:13px; margin-top:0">Tip: save any finished workout as a routine (from History) to start it with one tap next time.</p>`}
+          <button class="btn primary block" style="margin-top:12px" data-action="start-workout">${routines.length ? 'Start empty workout' : 'Start a workout'}</button>
+        </div>
+        ${muscleCard()}`;
     }
 
     return dash + `
@@ -663,6 +677,7 @@
               <button class="btn block" data-action="copy-workout" data-id="${w.id}">⧉ Copy</button>
               <button class="btn block" data-action="recap-workout" data-id="${w.id}">📤 Share</button>
             </div>
+            <button class="btn ghost block" style="margin-top:10px" data-action="save-routine" data-id="${w.id}">⭐ Save as routine</button>
             <button class="btn danger ghost block" style="margin-top:10px" data-action="delete-workout" data-id="${w.id}">Delete</button>
           </div>`).join('')
         : (selectedDate > todayStr
@@ -987,6 +1002,18 @@
       </div>
 
       <div class="card">
+        <h2>Routines</h2>
+        ${Store.getRoutines().length ? Store.getRoutines().map(r => `
+          <div class="ex-row">
+            <span class="ex-row-name">${esc(r.name)} <span class="muted" style="font-size:12px">· ${r.exercises.length} exercises</span></span>
+            <div class="row" style="gap:2px">
+              <button class="icon" data-action="rename-routine" data-id="${r.id}" aria-label="Rename ${esc(r.name)}">✏️</button>
+              <button class="icon" data-action="delete-routine" data-id="${r.id}" aria-label="Delete ${esc(r.name)}">✕</button>
+            </div>
+          </div>`).join('') : '<p class="muted" style="font-size:13px; margin:0">No routines yet. Open a workout in History and tap “Save as routine”.</p>'}
+      </div>
+
+      <div class="card">
         <h2>Manage exercises</h2>
         <p class="muted" style="font-size:13px; margin-top:0">Grouped by muscle. Tap ✏️ to rename or re-tag, ✕ to remove. Past workouts keep their data.</p>
         ${manage || '<p class="muted">No exercises yet.</p>'}
@@ -1138,6 +1165,20 @@
     switch (action) {
       // ---- Today ----
       case 'start-workout': Store.startWorkout(); render(); break;
+      case 'start-routine': Store.startFromRoutine(el.dataset.id); buzz(30); render(); break;
+      case 'save-routine': {
+        const w = Store.getWorkout(el.dataset.id);
+        if (w) showSaveRoutine(w);
+        break;
+      }
+      case 'rename-routine': showRenameRoutine(el.dataset.id); break;
+      case 'delete-routine': {
+        const before = Store.getRoutines();
+        const r = before.find(x => x.id === el.dataset.id);
+        Store.deleteRoutine(el.dataset.id); render();
+        if (r) undoToast(`Deleted routine ${esc(r.name)}`, () => Store.setRoutines(before));
+        break;
+      }
 
       // ---- Shared editor actions (Today + Edit) ----
       case 'open-picker': openPicker(); break;
@@ -1523,6 +1564,7 @@
                 <b>${m.count}</b>
               </div>`).join('')}
           </div>` : ''}
+        ${w.routineId && Store.getRoutines().some(r => r.id === w.routineId) ? '' : `<button class="btn ghost block" style="margin-top:18px" data-recap="routine">⭐ Save as routine</button>`}
         <div class="sheet-actions">
           <button class="btn" data-recap="share">📤 Share</button>
           <button class="btn primary" data-recap="done">${fresh ? 'Done' : 'Close'}</button>
@@ -1534,6 +1576,7 @@
           const b = e.target.closest('[data-recap]');
           if (!b) return;
           if (b.dataset.recap === 'done') { api.close(); return; }
+          if (b.dataset.recap === 'routine') { showSaveRoutine(w, () => b.remove()); return; }
           b.disabled = true;
           try {
             const blob = await ShareImage.render({
@@ -1556,6 +1599,47 @@
         go('history');
       },
     });
+  }
+
+  // ---------- Routines: save / rename ----------
+  function routineNameSheet({ title, value, saveLabel, onSave }) {
+    UI.sheet({
+      title,
+      html: `
+        <label>Routine name</label>
+        <input type="text" id="routine-name" value="${esc(value)}" placeholder="e.g. Push day" />
+        <div class="sheet-actions">
+          <button class="btn ghost" data-r="cancel">Cancel</button>
+          <button class="btn primary" data-r="save">${saveLabel}</button>
+        </div>`,
+      onMount(el, api) {
+        el.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-r]');
+          if (!b) return;
+          if (b.dataset.r === 'cancel') { api.close(); return; }
+          const name = el.querySelector('#routine-name').value.trim();
+          if (!name) { el.querySelector('#routine-name').focus(); return; }
+          onSave(name);
+          api.close();
+        });
+      },
+    });
+  }
+  function showSaveRoutine(w, after) {
+    routineNameSheet({
+      title: 'Save as routine', value: w.name || '', saveLabel: 'Save',
+      onSave(name) {
+        Store.saveRoutineFrom(w, name);
+        UI.toast(`Saved “${esc(name)}” · start it from Today`);
+        if (after) after();
+        render();
+      },
+    });
+  }
+  function showRenameRoutine(id) {
+    const r = Store.getRoutines().find(x => x.id === id);
+    if (!r) return;
+    routineNameSheet({ title: 'Rename routine', value: r.name, saveLabel: 'Save', onSave(name) { Store.renameRoutine(id, name); render(); } });
   }
 
   // ---------- Copy workout to a date ----------
