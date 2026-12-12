@@ -18,6 +18,9 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
 - Light / dark / auto theme and accent colours
 - Backup: share or download your data as JSON, with a reminder when it's
   been a while; asks the browser to keep storage from being cleared
+- Rep, a chibi workout buddy who greets you, wanders around, cheers your
+  sets, dances when you finish and naps when you're idle (can be turned
+  off, quieted, or given a voice in Settings)
 - Slide-up sheets and Undo instead of "Are you sure?" pop-ups
 - **Installable** and **works offline** (it's a PWA)
 
@@ -38,6 +41,7 @@ js/store.js          data layer (localStorage)
 js/ui.js             bottom sheets, confirm/alert sheets, toasts
 js/bodymap.js        front/back body outline for the muscle heatmap
 js/shareimage.js     draws the recap PNG and opens the share sheet
+js/buddy.js          Rep the chibi buddy: SVG drawing, animation, speech
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching

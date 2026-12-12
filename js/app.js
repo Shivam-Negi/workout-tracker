@@ -451,7 +451,13 @@
     set.done = !set.done;
     Store.upsertWorkout(workout);
     if (set.done) buzz(50); // haptic feedback on completing a set
-    animateNext({ toggled: set.done ? `${exIndex}:${setIndex}` : null, finishedEx: ex.sets.every(s => s.done) ? exIndex : null });
+    const exDone = ex.sets.every(s => s.done);
+    animateNext({ toggled: set.done ? `${exIndex}:${setIndex}` : null, finishedEx: exDone ? exIndex : null });
+    if (set.done) {
+      // Always a fist pump; words only now and then so it doesn't nag.
+      if (exDone) Buddy.react('cheer', pickOne(BUDDY_LINES.exerciseDone));
+      else Buddy.react('cheer', Math.random() < 0.3 ? pickOne(BUDDY_LINES.cheer) : null);
+    }
   }
 
   // Re-render once with one-shot animation flags (a set's ✓ pop, an
@@ -1136,6 +1142,19 @@
       </div>
 
       <div class="card">
+        <h2>Buddy</h2>
+        <p class="muted" style="font-size:13px; margin-top:0">Rep cheers you on. Tap for a pep talk, drag to move, drag down to send on a break.</p>
+        ${[['buddy', 'Show Rep', ['On', 'Off'], buddySettings().enabled ? 0 : 1],
+           ['buddyQuiet', 'Speech bubbles', ['On', 'Quiet'], buddySettings().quiet ? 1 : 0],
+           ['buddyVoice', 'Voice', ['Off', 'On'], buddySettings().voice ? 1 : 0]].map(([key, label, opts, sel]) => `
+          <label>${label}</label>
+          <div class="seg-group" style="margin:0 0 12px">
+            ${opts.map((o, i) => `<button class="seg ${i === sel ? 'on' : ''}" data-action="buddy-setting" data-key="${key}" data-idx="${i}">${o}</button>`).join('')}
+          </div>`).join('')}
+        ${'speechSynthesis' in window ? '' : '<p class="muted" style="font-size:12px; margin:0">Voice isn’t supported in this browser.</p>'}
+      </div>
+
+      <div class="card">
         <h2>Units</h2>
         <div class="seg-group" style="margin:0">
           ${['kg', 'lb'].map(u => `<button class="seg ${unitLabel() === u ? 'on' : ''}" data-action="set-unit" data-unit="${u}">${u}</button>`).join('')}
@@ -1400,7 +1419,9 @@
         ex.sets.forEach(s => s.done = !allDone);
         Store.upsertWorkout(editable);
         if (!allDone) buzz(60);
-        animateNext({ finishedEx: allDone ? null : +el.dataset.ex }); break;
+        animateNext({ finishedEx: allDone ? null : +el.dataset.ex });
+        if (!allDone) Buddy.react('cheer', pickOne(BUDDY_LINES.exerciseDone));
+        break;
       }
 
       case 'finish-workout': {
@@ -1522,6 +1543,15 @@
 
       // ---- Settings ----
       case 'set-unit': changeUnit(el.dataset.unit); break;
+      case 'buddy-setting': {
+        const idx = +el.dataset.idx;
+        const value = { buddy: idx === 0, buddyQuiet: idx === 1, buddyVoice: idx === 1 }[el.dataset.key];
+        Store.setSetting(el.dataset.key, value);
+        applyBuddySettings();
+        render();
+        if (el.dataset.key === 'buddyVoice' && value) Buddy.say('Hi! Can you hear me? 👋', { force: true });
+        break;
+      }
       case 'set-theme': Store.setSetting('theme', el.dataset.theme); applyTheme(); render(); break;
       case 'set-accent': Store.setSetting('accent', el.dataset.color); applyTheme(); render(); break;
       case 'goal-inc': Store.setSetting('weeklyGoal', clamp(Store.getSettings().weeklyGoal + 1, 1, 14)); render(); break;
@@ -1724,7 +1754,9 @@
       className: 'recap-sheet',
       html: `
         <div class="recap-head">
-          <div class="recap-emoji">${d.prs.length ? '🏆' : '💪'}</div>
+          ${buddySettings().enabled && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? Buddy.figure({ anim: d.prs.length ? 'pr' : 'dance' })
+            : `<div class="recap-emoji">${d.prs.length ? '🏆' : '💪'}</div>`}
           <div class="recap-kicker">${fresh ? 'Workout complete' : 'Workout recap'}</div>
           <h2 class="recap-title">${esc(workoutTitle(w))}</h2>
           <div class="muted">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}</div>
@@ -1785,6 +1817,7 @@
         const dt = new Date(w.date + 'T00:00:00');
         calYear = dt.getFullYear(); calMonth = dt.getMonth(); selectedDate = w.date;
         go('history');
+        setTimeout(() => Buddy.react(d.prs.length ? 'pr' : 'dance', pickOne(d.prs.length ? BUDDY_LINES.pr : BUDDY_LINES.finish)), 450);
       },
     });
   }
@@ -2040,6 +2073,77 @@
     if (el) el.textContent = fmtClock(Date.now() - Number(el.dataset.start));
   }, 1000);
 
+  // ==================================================================
+  //  BUDDY — what "Rep" says. js/buddy.js draws and animates it; the
+  //  lines live here because they depend on your workout data.
+  // ==================================================================
+  const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+  const BUDDY_LINES = {
+    morning: ['Good morning! Ready to move? ☀️', 'Rise and grind!', 'Morning! Coffee first, then gains?'],
+    afternoon: ['Afternoon! Perfect time for a session.', 'Hey! Got 30 minutes for me?', 'Midday pump, anyone? 💪'],
+    evening: ['Evening! Let’s end the day strong.', 'Workout before dinner? I’ll wait.', 'Hey you. One good session tonight?'],
+    night: ['Up late? Sleep is training too. 😴', 'Night owl mode! Don’t skip sleep.', 'Rest tonight, lift tomorrow. Deal?'],
+    pep: [
+      'One more rep. Then another.', 'Strong is built, not bought.', 'Hydrate! 💧', 'You vs. you yesterday. Go win.',
+      'Small steps still move you forward.', 'Form first, ego later.', 'Consistency beats intensity.',
+      'Future you says thanks!', 'Breathe out on the push. 😤', 'Rest days are part of the plan.',
+      'You showed up. That’s the hardest part.', 'Light weight! …probably. 😅', 'I believe in you. Also in protein.',
+      'Slow and controlled. You’ve got this.', 'Progress, not perfection.',
+    ],
+    cheer: ['Nice!', 'Clean!', 'Strong! 💪', 'Yes!', 'Boom!', 'Smooth!', 'That’s it!', 'Keep going!'],
+    exerciseDone: ['Exercise done! ✅', 'Crushed it!', 'On to the next one!', 'Done and dusted!'],
+    finish: ['Workout complete! 🎉', 'You did it! Dance break! 🕺', 'Another one in the books!'],
+    pr: ['NEW PR! 🏆 Who IS this?!', 'Personal record! I’m so proud 🥹', 'Stronger than ever! 🏆'],
+  };
+
+  function daysSinceLastWorkout() {
+    const done = finishedWorkouts();
+    if (!done.length) return null;
+    const last = done.reduce((a, w) => (w.date > a ? w.date : a), '');
+    const ms = new Date(ymdLocal(new Date()) + 'T00:00:00') - new Date(last + 'T00:00:00');
+    return Math.round(ms / 86400e3);
+  }
+
+  // Hello line: something about your week or last workout when there's
+  // something to say, otherwise a time-of-day greeting.
+  function buddyGreeting() {
+    const h = new Date().getHours();
+    const timeLine = pickOne(h >= 5 && h < 12 ? BUDDY_LINES.morning : h < 17 && h >= 12 ? BUDDY_LINES.afternoon : h < 22 && h >= 17 ? BUDDY_LINES.evening : BUDDY_LINES.night);
+    const active = Store.getActiveWorkout();
+    if (active) {
+      const mins = Math.floor((Date.now() - (active.startedAt || active.createdAt)) / 60000);
+      return mins > 0 && mins < 240 ? `Back at it — ${mins} min in. You’ve got this! 💪` : 'Back at it! You’ve got this 💪';
+    }
+    if (!finishedWorkouts().length) return 'Hi! I’m Rep, your workout buddy. Let’s log your first one!';
+    const ideas = [];
+    const days = daysSinceLastWorkout();
+    const goal = Store.getSettings().weeklyGoal, week = workoutsThisWeek();
+    if (days === 0) ideas.push('Already trained today — legend! 🏆', 'Today’s done. Eat well, sleep well.');
+    else if (days >= 4) ideas.push(`It’s been ${days} days… I missed you! 🥺`);
+    else if (days >= 2) ideas.push(`${days} rest days — you’re fully charged ⚡`);
+    if (goal && week >= goal) ideas.push('Weekly goal: smashed! Bonus round? 😎');
+    else if (goal && goal - week === 1) ideas.push('Just ONE more workout to hit your weekly goal!');
+    else if (week === 0) ideas.push('New week, clean slate. Let’s go!');
+    else if (goal) ideas.push(`${week} of ${goal} this week. Keep it rolling!`);
+    const st = Store.getSettings();
+    if (finishedWorkouts().length >= 3 && (!st.lastExportAt || Date.now() - st.lastExportAt > 7 * 86400e3)) ideas.push('Psst… back up your data! 🛟');
+    return ideas.length && Math.random() < 0.75 ? pickOne(ideas) : timeLine;
+  }
+
+  // Idle chatter: quiet during a workout, otherwise a pep line now and then.
+  const buddyChatter = () => (Store.getActiveWorkout() ? null : pickOne(BUDDY_LINES.pep));
+  const buddyTapLine = () => (Math.random() < 0.3 ? buddyGreeting() : pickOne(BUDDY_LINES.pep));
+
+  function buddySettings() {
+    const st = Store.getSettings();
+    return { enabled: st.buddy !== false, quiet: !!st.buddyQuiet, voice: !!st.buddyVoice };
+  }
+  function applyBuddySettings() {
+    const b = buddySettings();
+    document.body.classList.toggle('has-buddy', b.enabled);
+    Buddy.configure(b);
+  }
+
   // ---------- Theme ----------
   // Resolve auto/dark/light, set the accent, and tint the phone's status bar.
   function applyTheme() {
@@ -2069,6 +2173,8 @@
   Store.getWorkouts().forEach(w => { if (w.done && !w.exercises.length) Store.deleteWorkout(w.id); });
   // First run with trophies: count what's already earned as seen, so the
   // first recap doesn't announce a pile of old milestones.
+  Buddy.init({ greet: buddyGreeting, tapLine: buddyTapLine, chatter: buddyChatter, ...buddySettings() });
+  document.body.classList.toggle('has-buddy', buddySettings().enabled);
   if (!Store.getSettings().seenAchievements) {
     Store.setSetting('seenAchievements', achievementStatus().filter(a => a.unlocked).map(a => a.id));
   }
