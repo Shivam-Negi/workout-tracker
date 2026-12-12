@@ -615,3 +615,15 @@ html[data-dir=back]::view-transition-new(main) { animation-name: vt-in-left; }
 }
 .recap-trophy span { font-size: 20px; }
 .unit { color: var(--text-dim); font-size: .8em; font-weight: 500; }
+
+/* Exercise notes */
+.note-btn { font-size: 15px; filter: grayscale(1); opacity: .55; }
+.note-btn.has { filter: none; opacity: 1; }
+.ex-note {
+  display: block; width: 100%; margin-top: 8px; resize: none; overflow: hidden;
+  font: inherit; font-size: 14px; color: var(--text); line-height: 1.4;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+}
+.ex-note:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.last-note { font-size: 12px; color: var(--text-dim); margin-top: 3px; font-style: italic; }
+.hist-note { font-size: 13px; color: var(--text-dim); font-style: italic; margin-top: 3px; }

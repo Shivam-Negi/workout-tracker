@@ -273,7 +273,7 @@
       if (!best || w.date > best.w.date || (w.date === best.w.date && w.createdAt > best.w.createdAt)) best = { w, ex };
     }
     if (!best) return null;
-    return { date: best.w.date, sets: best.ex.sets.filter(s => s.reps || s.weight) };
+    return { date: best.w.date, sets: best.ex.sets.filter(s => s.reps || s.weight), note: best.ex.note || '' };
   }
   const weightStep = () => unitLabel() === 'lb' ? 5 : 2.5;
   const isNum = (v) => typeof v === 'number' && !Number.isNaN(v);
@@ -324,12 +324,16 @@
         <div class="row spread">
           <strong>${allDone ? '✓ ' : ''}${muscleDot(exMuscle(ex))}${esc(ex.name)}</strong>
           <div class="row" style="gap:2px">
+            <button class="icon note-btn ${ex.note ? 'has' : ''}" data-action="toggle-note" data-ex="${exIndex}" aria-label="Note">📝</button>
             <button class="icon" data-action="move-exercise" data-ex="${exIndex}" data-dir="-1" ${isFirst ? 'disabled' : ''} aria-label="Move up">↑</button>
             <button class="icon" data-action="move-exercise" data-ex="${exIndex}" data-dir="1" ${isLast ? 'disabled' : ''} aria-label="Move down">↓</button>
             <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
           </div>
         </div>
         ${last && last.sets.length ? `<div class="last-time">Last · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')} ${unitLabel()}</div>` : ''}
+        ${last && last.note && !ex.note ? `<div class="last-note">📝 Last note: ${esc(last.note)}</div>` : ''}
+        ${ex.note || openNotes.has(`${workout.id}:${exIndex}`) ? `
+          <textarea class="ex-note" rows="1" placeholder="Note — e.g. seat height 4, felt easy" data-action="edit-note" data-ex="${exIndex}">${esc(ex.note || '')}</textarea>` : ''}
         <div class="stack" style="margin-top:10px">
           ${ex.sets.map((set, si) => setRow(set, si, exIndex, last && last.sets[si])).join('')}
         </div>
@@ -433,6 +437,9 @@
       Store.upsertWorkout(w);
     });
   }
+
+  // Let a note box grow with its text.
+  function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
 
   function toggleSetDone(workout, exIndex, setIndex) {
     const ex = workout.exercises[exIndex];
@@ -669,6 +676,7 @@
             ${w.exercises.map(ex => `
               <div class="exercise-block">
                 <strong>${muscleDot(exMuscle(ex))}${esc(ex.name)}</strong>
+                ${ex.note ? `<div class="hist-note">📝 ${esc(ex.note)}</div>` : ''}
                 <div class="muted" style="font-size:13px; margin-top:4px">
                   ${ex.sets.map((s, i) => `${i + 1}: ${s.reps || 0}×${s.weight || 0}`).join(' &nbsp; ') || 'no sets'}${ex.sets.some(s => s.weight) ? ` <span class="unit">${unitLabel()}</span>` : ''}
                 </div>
@@ -1196,6 +1204,7 @@
   let bodySelected = null;         // muscle tapped on the Today heatmap
   let showE1rmLine = false;        // Progress: overlay estimated 1RM line
   let showAllTrophies = false;     // Progress: trophy grid expanded
+  const openNotes = new Set();     // "workoutId:exIndex" with the note box open
 
   // The workout the editor handlers act on: the one being edited, else the active one.
   function editableWorkout() {
@@ -1226,6 +1235,7 @@
     lastRenderedView = currentView;
     moveTabIndicator();
     applyProgressFilter();    // re-apply Progress muscle filter
+    app.querySelectorAll('.ex-note').forEach(autoGrow);
   }
 
   // ---------- motion ----------
@@ -1318,6 +1328,15 @@
 
       // ---- Shared editor actions (Today + Edit) ----
       case 'open-picker': openPicker(); break;
+      case 'toggle-note': {
+        const key = `${editable.id}:${el.dataset.ex}`;
+        const ex = editable.exercises[+el.dataset.ex];
+        if (openNotes.has(key) && !ex.note) openNotes.delete(key); else openNotes.add(key);
+        render();
+        const ta = app.querySelector(`.ex-note[data-ex="${el.dataset.ex}"]`);
+        if (ta) { ta.focus(); autoGrow(ta); }
+        break;
+      }
       case 'body-muscle': {
         bodySelected = bodySelected === el.dataset.muscle ? null : el.dataset.muscle;
         const card = document.getElementById('muscle-card');
@@ -1537,6 +1556,10 @@
       set[el.dataset.field] = el.value === '' ? '' : Number(el.value);
       Store.upsertWorkout(w);
       refreshBeat(el.closest('.set-row'), set);
+    } else if (el.dataset.action === 'edit-note') {
+      w.exercises[+el.dataset.ex].note = el.value;
+      Store.upsertWorkout(w);
+      autoGrow(el);
     } else if (el.dataset.action === 'edit-name') {
       w.name = el.value;
       Store.upsertWorkout(w);
