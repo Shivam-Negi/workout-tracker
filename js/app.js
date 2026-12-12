@@ -96,11 +96,13 @@
   }
 
   // Personal records: for each exercise, is this workout's best weight
-  // higher than the best from ALL previous finished workouts?
+  // higher than the best from every finished workout BEFORE it?
+  // (Date-aware so a past workout's recap shows the PRs it set back then.)
+  const isBefore = (a, b) => a.date < b.date || (a.date === b.date && a.createdAt < b.createdAt);
   function detectPRs(workout) {
     const prev = {};
     for (const w of finishedWorkouts()) {
-      if (w.id === workout.id) continue;
+      if (w.id === workout.id || !isBefore(w, workout)) continue;
       for (const ex of w.exercises)
         for (const s of ex.sets)
           prev[ex.name] = Math.max(prev[ex.name] || 0, s.weight || 0);
@@ -635,6 +637,7 @@
             <div class="row" style="gap:10px; margin-top:14px">
               <button class="btn block" data-action="edit-workout" data-id="${w.id}">✏️ Edit</button>
               <button class="btn block" data-action="copy-workout" data-id="${w.id}">⧉ Copy</button>
+              <button class="btn block" data-action="recap-workout" data-id="${w.id}">📤 Share</button>
             </div>
             <button class="btn danger ghost block" style="margin-top:10px" data-action="delete-workout" data-id="${w.id}">Delete</button>
           </div>`).join('')
@@ -1002,12 +1005,11 @@
           app.querySelector('.bw-input')?.focus();
           return;
         }
-        const prs = detectPRs(editable);
         editable.done = true;
         editable.finishedAt = Date.now();
         Store.upsertWorkout(editable);
-        if (prs.length) showPRCelebration(prs); // celebration navigates to history on close
-        else go('history');
+        render();
+        showRecap(editable, { fresh: true }); // closing it lands on History
         break;
       }
       case 'discard-workout': {
@@ -1027,6 +1029,11 @@
         editingId = el.dataset.id;
         go('edit');
         break;
+      case 'recap-workout': {
+        const w = Store.getWorkout(el.dataset.id);
+        if (w) showRecap(w);
+        break;
+      }
       case 'copy-workout':
         e.stopPropagation();
         showCopyPicker(el.dataset.id);
@@ -1239,26 +1246,96 @@
     if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; }
   }, true);
 
-  // ---------- PR celebration ----------
-  function showPRCelebration(prs) {
-    buzz([0, 80, 40, 80, 40, 140]); beep(); confetti();
-    const overlay = document.createElement('div');
-    overlay.className = 'overlay';
-    overlay.innerHTML = `
-      <div class="pr-card">
-        <div class="pr-emoji">🏆</div>
-        <h2>New Personal Record${prs.length > 1 ? 's' : ''}!</h2>
-        <div class="pr-list">
-          ${prs.map(p => `<div class="pr-line"><strong>${esc(p.name)}</strong><span>${p.weight}</span></div>`).join('')}
+  // ==================================================================
+  //  RECAP — shown when a workout is finished, and from History's Share.
+  // ==================================================================
+  function recapData(w) {
+    const sets = w.exercises.flatMap(ex => ex.sets.filter(s => s.reps || s.weight).map(s => ({ ...s, name: ex.name })));
+    const reps = sets.reduce((n, s) => n + (Number(s.reps) || 0), 0);
+    const top = sets.reduce((b, s) => (s.weight || 0) > (b ? b.weight || 0 : 0) ? s : b, null);
+    const perMuscle = {};
+    for (const ex of w.exercises) {
+      const n = ex.sets.filter(s => s.reps || s.weight).length;
+      if (n) perMuscle[exMuscle(ex)] = (perMuscle[exMuscle(ex)] || 0) + n;
+    }
+    const muscles = Object.entries(perMuscle).sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count, color: muscleColor(name) }));
+    const dur = workoutDuration(w);
+    const stats = [
+      dur ? { label: 'duration', value: fmtMinutes(dur) } : { label: 'exercises', value: w.exercises.length },
+      { label: 'sets', value: sets.length },
+      { label: 'reps', value: reps },
+      top && top.weight ? { label: `top lift · ${top.name}`, value: `${top.weight} × ${top.reps || 0}` } : { label: 'exercises', value: w.exercises.length },
+    ];
+    return { stats, muscles, prs: detectPRs(w), top };
+  }
+
+  function showRecap(w, { fresh = false } = {}) {
+    const d = recapData(w);
+    const maxCount = Math.max(1, ...d.muscles.map(m => m.count));
+    if (fresh) {
+      if (d.prs.length) { buzz([0, 80, 40, 80, 40, 140]); beep(); confetti(); }
+      else buzz([0, 60, 40, 60]);
+    }
+    UI.sheet({
+      className: 'recap-sheet',
+      html: `
+        <div class="recap-head">
+          <div class="recap-emoji">${d.prs.length ? '🏆' : '💪'}</div>
+          <div class="recap-kicker">${fresh ? 'Workout complete' : 'Workout recap'}</div>
+          <h2 class="recap-title">${esc(workoutTitle(w))}</h2>
+          <div class="muted">${fmtDate(w.date)}</div>
         </div>
-        <button class="btn primary block" data-close-pr>Let's go 💪</button>
-      </div>`;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', (e) => {
-      if (e.target.closest('[data-close-pr]') || e.target === overlay) {
-        overlay.remove();
+        <div class="recap-stats">
+          ${d.stats.map(s => `<div class="recap-stat"><div class="recap-num">${esc(s.value)}</div><div class="recap-lbl">${esc(s.label)}</div></div>`).join('')}
+        </div>
+        ${d.prs.length ? `
+          <div class="recap-section">
+            <div class="recap-sub">🏆 New personal record${d.prs.length > 1 ? 's' : ''}</div>
+            ${d.prs.map(p => `<div class="pr-line"><strong>${esc(p.name)}</strong><span>${p.weight}</span></div>`).join('')}
+          </div>` : ''}
+        ${d.muscles.length ? `
+          <div class="recap-section">
+            <div class="recap-sub">Sets per muscle</div>
+            ${d.muscles.map((m, i) => `
+              <div class="recap-bar-row">
+                <span class="recap-bar-name">${muscleDot(m.name)}${m.name}</span>
+                <div class="recap-bar-track"><div class="recap-bar" style="--w:${(m.count / maxCount * 100).toFixed(0)}%; --c:${m.color}; --i:${i}"></div></div>
+                <b>${m.count}</b>
+              </div>`).join('')}
+          </div>` : ''}
+        <div class="sheet-actions">
+          <button class="btn" data-recap="share">📤 Share</button>
+          <button class="btn primary" data-recap="done">${fresh ? 'Done' : 'Close'}</button>
+        </div>`,
+      onMount(el, api) {
+        // Grow the bars after the sheet slides in.
+        setTimeout(() => el.classList.add('bars-in'), 250);
+        el.addEventListener('click', async (e) => {
+          const b = e.target.closest('[data-recap]');
+          if (!b) return;
+          if (b.dataset.recap === 'done') { api.close(); return; }
+          b.disabled = true;
+          try {
+            const blob = await ShareImage.render({
+              title: workoutTitle(w),
+              subtitle: fmtDate(w.date),
+              stats: d.stats,
+              muscles: d.muscles,
+              prs: d.prs.map(p => ({ name: p.name, value: p.weight })),
+            });
+            const result = await ShareImage.share(blob, `workout-${w.date}.png`, workoutTitle(w));
+            if (result === 'downloaded') UI.toast('Image saved to your downloads');
+          } finally { b.disabled = false; }
+        });
+      },
+      onClose() {
+        if (!fresh) return;
+        // Land on the finished workout in the History calendar.
+        const dt = new Date(w.date + 'T00:00:00');
+        calYear = dt.getFullYear(); calMonth = dt.getMonth(); selectedDate = w.date;
         go('history');
-      }
+      },
     });
   }
 
