@@ -226,7 +226,11 @@
   const muscleSelect = (id, selected) =>
     `<select id="${id}">${MUSCLES.map(m => `<option ${m === selected ? 'selected' : ''}>${m}</option>`).join('')}</select>`;
 
-  function addExerciseCard() {
+  // The "+ Add exercise" button that opens the picker sheet.
+  const addExerciseButton = () =>
+    `<button class="btn block add-ex-btn" data-action="open-picker">＋ Add exercise</button>`;
+
+  function pickerHTML() {
     const exs = Store.getExercises();
     const present = MUSCLES.filter(m => exs.some(e => e.muscle === m));
     const filters = ['All', ...present].map(m =>
@@ -234,20 +238,82 @@
     const chips = exs.map(e =>
       `<button class="chip ex-chip" data-action="add-exercise" data-name="${esc(e.name)}" data-muscle="${esc(e.muscle)}" data-search="${esc(e.name.toLowerCase())}">${muscleDot(e.muscle)}${esc(e.name)}</button>`).join('');
     return `
-      <div class="card">
-        <h2>Add exercise</h2>
-        <div class="chips scroll-x picker-filters">${filters}</div>
-        <input id="picker-search" class="picker-search" placeholder="Search exercises…" data-action="picker-search" value="${esc(pickerSearch)}" />
-        <div class="chips picker-chips">${chips}</div>
-        <hr class="sep" />
-        <div class="stack">
-          <input id="new-ex-name" placeholder="New exercise name…" />
-          <div class="row">
-            ${muscleSelect('new-ex-muscle', 'Other')}
-            <button class="btn" data-action="add-new-exercise">Add</button>
-          </div>
+      <div class="chips scroll-x picker-filters">${filters}</div>
+      <input id="picker-search" class="picker-search" placeholder="Search exercises…" data-action="picker-search" value="${esc(pickerSearch)}" />
+      <div class="chips picker-chips">${chips}</div>
+      <hr class="sep" />
+      <div class="stack">
+        <input id="new-ex-name" placeholder="New exercise name…" />
+        <div class="row">
+          ${muscleSelect('new-ex-muscle', 'Other')}
+          <button class="btn" style="flex:1" data-action="add-new-exercise">Add new</button>
         </div>
       </div>`;
+  }
+
+  // Add an exercise to the workout being edited, then scroll it into view.
+  function addExerciseToWorkout(name, muscle) {
+    const w = editableWorkout();
+    if (!w) return;
+    w.exercises.push({ name, muscle: muscle || 'Other', sets: [{ reps: '', weight: '', done: false }] });
+    Store.upsertWorkout(w);
+    render();
+    const blocks = app.querySelectorAll('.exercise-block');
+    blocks[blocks.length - 1]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function openPicker() {
+    UI.sheet({
+      title: 'Add exercise',
+      className: 'picker-sheet',
+      html: pickerHTML(),
+      onMount(el, api) {
+        refreshPicker();
+        el.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-action]');
+          if (!b) return;
+          if (b.dataset.action === 'picker-filter') {
+            pickerMuscle = b.dataset.muscle;
+            el.querySelectorAll('.picker-filters .filter-chip')
+              .forEach(c => c.classList.toggle('sel', c.dataset.muscle === pickerMuscle));
+            refreshPicker();
+          } else if (b.dataset.action === 'add-exercise') {
+            api.close();
+            addExerciseToWorkout(b.dataset.name, b.dataset.muscle);
+          } else if (b.dataset.action === 'add-new-exercise') {
+            const input = el.querySelector('#new-ex-name');
+            const name = input.value.trim();
+            if (!name) { input.focus(); return; }
+            const muscle = el.querySelector('#new-ex-muscle').value || 'Other';
+            Store.addExercise(name, muscle); // remember it as a template too
+            api.close();
+            addExerciseToWorkout(name, muscle);
+          }
+        });
+        el.addEventListener('input', (e) => {
+          if (e.target.dataset.action === 'picker-search') { pickerSearch = e.target.value; refreshPicker(); }
+        });
+      },
+    });
+  }
+
+  // A toast with an Undo button; `restore` puts the data back.
+  function undoToast(message, restore) {
+    UI.toast(message, { action: 'Undo', onAction: () => { restore(); render(); } });
+  }
+
+  function removeSet(workout, exIndex, setIndex) {
+    const wid = workout.id;
+    const ex = workout.exercises[exIndex];
+    const [removed] = ex.sets.splice(setIndex, 1);
+    Store.upsertWorkout(workout); render();
+    undoToast(`Removed set ${setIndex + 1} of ${esc(ex.name)}`, () => {
+      const w = Store.getWorkout(wid);
+      const target = w && w.exercises[exIndex];
+      if (!target || target.name !== ex.name) return;
+      target.sets.splice(Math.min(setIndex, target.sets.length), 0, removed);
+      Store.upsertWorkout(w);
+    });
   }
 
   // Apply the muscle filter + search to the picker chips, without a full
@@ -319,8 +385,8 @@
         </div>
         ${bodyweightField(active)}
         ${exerciseBlocks(active)}
+        ${addExerciseButton()}
       </div>
-      ${addExerciseCard()}
       <button class="btn danger ghost block" data-action="discard-workout">Discard workout</button>`;
   }
 
@@ -340,8 +406,8 @@
         <input type="date" value="${w.date}" data-action="edit-date" style="margin-bottom:12px" />
         ${bodyweightField(w)}
         ${exerciseBlocks(w)}
+        ${addExerciseButton()}
       </div>
-      ${addExerciseCard()}
       <button class="btn danger ghost block" data-action="delete-workout" data-id="${w.id}">Delete this workout</button>`;
   }
 
@@ -689,7 +755,6 @@
       window.scrollTo(0, 0);
     }
     lastRenderedView = currentView;
-    refreshPicker();          // re-apply exercise picker filter/search
     applyProgressFilter();    // re-apply Progress muscle filter
   }
 
@@ -716,22 +781,19 @@
       case 'start-workout': Store.startWorkout(); render(); break;
 
       // ---- Shared editor actions (Today + Edit) ----
-      case 'add-exercise': {
-        editable.exercises.push({ name: el.dataset.name, muscle: el.dataset.muscle || 'Other', sets: [{ reps: '', weight: '', done: false }] });
-        Store.upsertWorkout(editable); render(); break;
+      case 'open-picker': openPicker(); break;
+      case 'remove-exercise': {
+        const idx = +el.dataset.ex, wid = editable.id;
+        const [removed] = editable.exercises.splice(idx, 1);
+        Store.upsertWorkout(editable); render();
+        undoToast(`Removed ${esc(removed.name)}`, () => {
+          const w = Store.getWorkout(wid);
+          if (!w) return;
+          w.exercises.splice(Math.min(idx, w.exercises.length), 0, removed);
+          Store.upsertWorkout(w);
+        });
+        break;
       }
-      case 'add-new-exercise': {
-        const input = document.getElementById('new-ex-name');
-        const name = input.value.trim();
-        if (!name) return;
-        const muscle = document.getElementById('new-ex-muscle')?.value || 'Other';
-        Store.addExercise(name, muscle); // remember it as a template too
-        editable.exercises.push({ name, muscle, sets: [{ reps: '', weight: '', done: false }] });
-        Store.upsertWorkout(editable); render(); break;
-      }
-      case 'remove-exercise':
-        editable.exercises.splice(+el.dataset.ex, 1);
-        Store.upsertWorkout(editable); render(); break;
       case 'move-exercise': {
         const from = +el.dataset.ex, to = from + Number(el.dataset.dir);
         const arr = editable.exercises;
@@ -747,10 +809,7 @@
         ex.sets.push(last ? { reps: last.reps, weight: last.weight, done: false } : { reps: '', weight: '', done: false });
         Store.upsertWorkout(editable); render(); break;
       }
-      case 'remove-set': {
-        editable.exercises[+el.dataset.ex].sets.splice(+el.dataset.si, 1);
-        Store.upsertWorkout(editable); render(); break;
-      }
+      case 'remove-set': removeSet(editable, +el.dataset.ex, +el.dataset.si); break;
       case 'toggle-set-done': {
         const set = editable.exercises[+el.dataset.ex].sets[+el.dataset.si];
         set.done = !set.done;
@@ -772,11 +831,15 @@
         // Drop empty sets, then mark done.
         editable.exercises.forEach(ex => ex.sets = ex.sets.filter(s => s.reps || s.weight));
         editable.exercises = editable.exercises.filter(ex => ex.sets.length);
-        if (!editable.exercises.length) { alert('Log at least one set before finishing.'); return; }
+        if (!editable.exercises.length) { UI.toast('Log at least one set before finishing.'); return; }
         // Body weight is required on the very first workout (none recorded yet).
         const hasPriorBw = Store.getWorkouts().some(x => x.id !== editable.id && typeof x.bodyweight === 'number' && x.bodyweight > 0);
         const bwOk = typeof editable.bodyweight === 'number' && editable.bodyweight > 0;
-        if (!hasPriorBw && !bwOk) { alert('Enter your body weight to finish — it\'s required on your first workout.'); return; }
+        if (!hasPriorBw && !bwOk) {
+          UI.toast('Enter your body weight to finish — it\'s required on your first workout.');
+          app.querySelector('.bw-input')?.focus();
+          return;
+        }
         const prs = detectPRs(editable);
         editable.done = true;
         Store.upsertWorkout(editable);
@@ -784,9 +847,15 @@
         else go('history');
         break;
       }
-      case 'discard-workout':
-        if (confirm('Discard this workout?')) { Store.deleteWorkout(editable.id); render(); }
+      case 'discard-workout': {
+        const snapshot = structuredClone(editable);
+        Store.deleteWorkout(editable.id); render();
+        undoToast('Workout discarded', () => {
+          if (Store.getActiveWorkout()) { UI.toast('Finish the current workout first.'); return; }
+          Store.upsertWorkout(snapshot);
+        });
         break;
+      }
 
       // ---- Edit past workout ----
       case 'edit-workout':
@@ -830,23 +899,16 @@
       case 'cal-next':
         calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; }
         selectedDate = null; render(); break;
-      case 'delete-workout':
+      case 'delete-workout': {
         e.stopPropagation();
-        if (confirm('Delete this workout permanently?')) {
-          const id = el.dataset.id;
-          Store.deleteWorkout(id);
-          if (editingId === id) go(editReturn); // was deleting from the Edit view
-          else render();
-        }
+        const id = el.dataset.id;
+        const snapshot = structuredClone(Store.getWorkout(id));
+        Store.deleteWorkout(id);
+        if (editingId === id) go(editReturn); // was deleting from the Edit view
+        else render();
+        if (snapshot) undoToast(`Deleted ${esc(workoutTitle(snapshot))}`, () => Store.upsertWorkout(snapshot));
         break;
-
-      // ---- Exercise picker ----
-      case 'picker-filter':
-        pickerMuscle = el.dataset.muscle;
-        document.querySelectorAll('.picker-filters .filter-chip')
-          .forEach(c => c.classList.toggle('sel', c.dataset.muscle === pickerMuscle));
-        refreshPicker(); // no full render → search box keeps its value/focus
-        break;
+      }
 
       // ---- Progress ----
       // These update in place (toggle classes + rebuild only the chart region),
@@ -882,17 +944,25 @@
       }
       case 'edit-template':
         showExerciseEditor(el.dataset.name); break;
-      case 'delete-template':
-        if (confirm(`Remove "${el.dataset.name}" from your exercise list? Past workouts keep their data.`)) {
-          Store.removeExercise(el.dataset.name); render();
-        }
+      case 'delete-template': {
+        const before = Store.getExercises();
+        Store.removeExercise(el.dataset.name); render();
+        undoToast(`Removed ${esc(el.dataset.name)}`, () => Store.setExercises(before));
         break;
+      }
       case 'export': exportData(); break;
       case 'import': importData(); break;
       case 'reset':
-        if (confirm('Erase ALL workouts and templates? This cannot be undone.')) {
-          localStorage.clear(); render();
-        }
+        UI.confirm({
+          title: 'Erase all data?',
+          message: 'This removes every workout, exercise and setting on this device. Export a backup first if you might want them back.',
+          confirmLabel: 'Erase everything', danger: true,
+        }).then(ok => {
+          if (!ok) return;
+          const backup = Store.exportAll();
+          Store.clearAll(); render();
+          UI.toast('All data erased', { action: 'Undo', duration: 8000, onAction: () => { Store.importAll(backup); render(); } });
+        });
         break;
     }
   });
@@ -902,7 +972,6 @@
   app.addEventListener('input', (e) => {
     const el = e.target.closest('[data-action]');
     if (!el) return;
-    if (el.dataset.action === 'picker-search') { pickerSearch = el.value; refreshPicker(); return; }
     const w = editableWorkout();
     if (!w) return;
 
@@ -948,31 +1017,33 @@
   // ---------- Copy workout to a date ----------
   function showCopyPicker(sourceId) {
     const today = ymdLocal(new Date());
-    const overlay = document.createElement('div');
-    overlay.className = 'overlay';
-    overlay.innerHTML = `
-      <div class="pr-card" style="text-align:left">
-        <h2 style="text-align:center; margin:0 0 16px">Copy workout to…</h2>
+    UI.sheet({
+      title: 'Copy workout to…',
+      html: `
         <label>Date</label>
         <input type="date" id="copy-date" value="${today}" />
-        <div class="row" style="gap:10px; margin-top:18px">
-          <button class="btn ghost" style="flex:1" data-copy="cancel">Cancel</button>
-          <button class="btn primary" style="flex:1" data-copy="confirm">Copy</button>
-        </div>
-      </div>`;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-copy]');
-      if (e.target === overlay || (b && b.dataset.copy === 'cancel')) { overlay.remove(); return; }
-      if (b && b.dataset.copy === 'confirm') {
-        const date = overlay.querySelector('#copy-date').value;
-        if (!date) return;
-        const clash = Store.getWorkouts().some(w => w.done && w.date === date && w.exercises.length);
-        if (clash && !confirm('That date already has a workout. Add this as another?')) return;
-        const nw = Store.duplicateWorkout(sourceId, date);
-        overlay.remove();
-        if (nw) { editReturn = 'history'; editingId = nw.id; go('edit'); } // open the copy to tweak
-      }
+        <div class="sheet-actions">
+          <button class="btn ghost" data-copy="cancel">Cancel</button>
+          <button class="btn primary" data-copy="confirm">Copy</button>
+        </div>`,
+      onMount(el, api) {
+        el.addEventListener('click', async (e) => {
+          const b = e.target.closest('[data-copy]');
+          if (!b) return;
+          if (b.dataset.copy === 'cancel') { api.close(); return; }
+          const date = el.querySelector('#copy-date').value;
+          if (!date) return;
+          const clash = Store.getWorkouts().some(w => w.done && w.date === date && w.exercises.length);
+          if (clash && !(await UI.confirm({
+            title: 'That day already has a workout',
+            message: 'Add this as another workout on the same day?',
+            confirmLabel: 'Add anyway',
+          }))) return;
+          const nw = Store.duplicateWorkout(sourceId, date);
+          api.close();
+          if (nw) { editReturn = 'history'; editingId = nw.id; go('edit'); } // open the copy to tweak
+        });
+      },
     });
   }
 
@@ -980,32 +1051,30 @@
   function showExerciseEditor(name) {
     const ex = Store.findExercise(name);
     if (!ex) return;
-    const overlay = document.createElement('div');
-    overlay.className = 'overlay';
-    overlay.innerHTML = `
-      <div class="pr-card" style="text-align:left">
-        <h2 style="text-align:center; margin:0 0 16px">Edit exercise</h2>
+    UI.sheet({
+      title: 'Edit exercise',
+      html: `
         <label>Name</label>
         <input type="text" id="ex-edit-name" value="${esc(ex.name)}" />
         <label style="margin-top:12px">Muscle group</label>
         ${muscleSelect('ex-edit-muscle', ex.muscle)}
-        <div class="row" style="gap:10px; margin-top:18px">
-          <button class="btn ghost" style="flex:1" data-exedit="cancel">Cancel</button>
-          <button class="btn primary" style="flex:1" data-exedit="save">Save</button>
-        </div>
-      </div>`;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-exedit]');
-      if (e.target === overlay || (b && b.dataset.exedit === 'cancel')) { overlay.remove(); return; }
-      if (b && b.dataset.exedit === 'save') {
-        const newName = overlay.querySelector('#ex-edit-name').value.trim();
-        const muscle = overlay.querySelector('#ex-edit-muscle').value;
-        if (!newName) return;
-        Store.updateExercise(name, newName, muscle);
-        overlay.remove();
-        render();
-      }
+        <div class="sheet-actions">
+          <button class="btn ghost" data-exedit="cancel">Cancel</button>
+          <button class="btn primary" data-exedit="save">Save</button>
+        </div>`,
+      onMount(el, api) {
+        el.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-exedit]');
+          if (!b) return;
+          if (b.dataset.exedit === 'cancel') { api.close(); return; }
+          const newName = el.querySelector('#ex-edit-name').value.trim();
+          const muscle = el.querySelector('#ex-edit-muscle').value;
+          if (!newName) return;
+          Store.updateExercise(name, newName, muscle);
+          api.close();
+          render();
+        });
+      },
     });
   }
 
@@ -1030,10 +1099,10 @@
       reader.onload = () => {
         try {
           Store.importAll(reader.result);
-          alert('Import successful!');
           go('history');
+          UI.toast('Import successful ✓');
         } catch (err) {
-          alert('Import failed: ' + err.message);
+          UI.alert({ title: 'Import failed', message: esc(err.message) });
         }
       };
       reader.readAsText(file);

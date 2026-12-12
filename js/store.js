@@ -95,6 +95,10 @@ const Store = (() => {
   function removeExercise(name) {
     write(KEYS.exercises, getExercises().filter(e => e.name !== name));
   }
+  // Replace the whole template list (used to undo a delete).
+  function setExercises(list) {
+    write(KEYS.exercises, list);
+  }
 
   // ---- Workouts ----
   // Shape of a workout:
@@ -217,13 +221,17 @@ const Store = (() => {
     if (Array.isArray(data.exercises)) write(KEYS.exercises, data.exercises);
     if (data.settings && typeof data.settings === 'object') write(KEYS.settings, data.settings);
   }
+  // Erase only this app's keys (not anything else on the origin).
+  function clearAll() {
+    Object.values(KEYS).forEach(k => localStorage.removeItem(k));
+  }
 
   return {
-    getExercises, findExercise, addExercise, updateExercise, removeExercise,
+    getExercises, findExercise, addExercise, updateExercise, removeExercise, setExercises,
     getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
     getActiveWorkout, startWorkout, startWorkoutOn, duplicateWorkout, lastBodyweight,
     getSettings, setSetting,
-    exportAll, importAll,
+    exportAll, importAll, clearAll,
     uid,
   };
 })();
