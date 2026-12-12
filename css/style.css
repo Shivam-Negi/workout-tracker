@@ -387,3 +387,30 @@ button.btn.add-ex-btn { margin-top: 16px; border-style: dashed; color: var(--acc
 .set-swipe.to-done.armed .swipe-bg { background: var(--good); }
 .set-swipe.to-del.armed .swipe-bg { background: var(--danger); }
 .set-swipe.to-done .sb-del, .set-swipe.to-del .sb-done { visibility: hidden; }
+
+/* ------------------------------------------------------------------
+   Muscle heatmap (js/bodymap.js)
+------------------------------------------------------------------ */
+.bodymap { width: 100%; max-width: 330px; display: block; margin: 10px auto 4px; }
+.bm-base { fill: var(--surface-2); }
+.bm-muscle {
+  fill: var(--surface-2); stroke: var(--border); stroke-width: .8; cursor: pointer;
+  transition: fill .35s ease, fill-opacity .35s ease, stroke .2s ease;
+}
+.bm-muscle.hit { fill: var(--mc); fill-opacity: var(--fo); }
+.bm-muscle.sel { stroke: var(--text); stroke-width: 1.6; }
+.bm-label { fill: var(--text-dim); font-size: 8px; }
+.bm-legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.bm-chip {
+  display: flex; align-items: center; gap: 2px; font: inherit; font-size: 12px; color: var(--text);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 7px 8px; cursor: pointer;
+}
+.bm-chip span:not(.mdot) { flex: 1; text-align: left; }
+.bm-chip b { font-variant-numeric: tabular-nums; }
+.bm-chip.zero { color: var(--text-dim); }
+.bm-chip.sel { border-color: var(--text); }
+.bm-detail { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); animation: fadein .2s ease; }
+.bm-detail-head { margin-bottom: 6px; }
+.bm-ex { display: flex; justify-content: space-between; font-size: 14px; padding: 5px 0; }
+.bm-detail .btn { margin-top: 10px; width: 100%; }

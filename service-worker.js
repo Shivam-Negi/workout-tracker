@@ -10,7 +10,7 @@
    Bump CACHE_VERSION whenever you change any cached file, so the old
    cache is thrown away and users get the new version.
 ================================================================== */
-const CACHE_VERSION = 'v22';
+const CACHE_VERSION = 'v23';
 const CACHE_NAME = `workout-tracker-${CACHE_VERSION}`;
 
 // The "app shell": the minimum set of files needed to boot offline.
@@ -22,6 +22,7 @@ const APP_SHELL = [
   './css/style.css',
   './js/store.js',
   './js/ui.js',
+  './js/bodymap.js',
   './js/app.js',
   './manifest.json',
   './icons/icon.svg',

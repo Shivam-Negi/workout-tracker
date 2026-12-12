@@ -181,6 +181,59 @@
       </div>`;
   }
 
+  // ---------- muscle heatmap ----------
+  // Non-empty sets per muscle group (and per exercise) over the last `days`
+  // days, including the workout in progress so the map lights up live.
+  function muscleSetCounts(days = 7) {
+    const from = new Date();
+    from.setHours(0, 0, 0, 0);
+    from.setDate(from.getDate() - (days - 1));
+    const fromStr = ymdLocal(from);
+    const counts = {}, byEx = {};
+    for (const w of Store.getWorkouts()) {
+      if (w.date < fromStr) continue;
+      for (const ex of w.exercises) {
+        const n = ex.sets.filter(s => s.reps || s.weight).length;
+        if (!n) continue;
+        const m = exMuscle(ex);
+        counts[m] = (counts[m] || 0) + n;
+        byEx[m] ||= {};
+        byEx[m][ex.name] = (byEx[m][ex.name] || 0) + n;
+      }
+    }
+    return { counts, byEx };
+  }
+
+  function muscleCardInner() {
+    const { counts, byEx } = muscleSetCounts(7);
+    const legend = MUSCLES.filter(m => m !== 'Other' || counts.Other).map(m => `
+      <button class="bm-chip ${m === bodySelected ? 'sel' : ''} ${counts[m] ? '' : 'zero'}" data-action="body-muscle" data-muscle="${m}">
+        ${muscleDot(m)}<span>${m}</span><b>${counts[m] || 0}</b>
+      </button>`).join('');
+    let detail = '';
+    if (bodySelected) {
+      const list = Object.entries(byEx[bodySelected] || {}).sort((a, b) => b[1] - a[1]);
+      const train = Store.getActiveWorkout() && currentView === 'today'
+        ? `<button class="btn ghost" data-action="train-muscle" data-muscle="${bodySelected}">＋ Add a ${bodySelected.toLowerCase()} exercise</button>` : '';
+      detail = `
+        <div class="bm-detail">
+          <div class="bm-detail-head">${muscleDot(bodySelected)}<strong>${bodySelected}</strong>
+            <span class="muted">· ${counts[bodySelected] || 0} sets in 7 days</span></div>
+          ${list.length
+            ? list.map(([name, n]) => `<div class="bm-ex"><span>${esc(name)}</span><span class="muted">${n} set${n !== 1 ? 's' : ''}</span></div>`).join('')
+            : `<p class="muted" style="margin:6px 0 0; font-size:13px">Not trained in the last 7 days.</p>`}
+          ${train}
+        </div>`;
+    }
+    return `
+      <div class="row spread"><h2 style="margin:0">Muscles</h2><span class="muted" style="font-size:12px">sets · last 7 days</span></div>
+      ${BodyMap.svg({ counts, colors: MUSCLE_COLOR, selected: bodySelected })}
+      <div class="bm-legend">${legend}</div>
+      ${detail}`;
+  }
+  const muscleCard = () => finishedWorkouts().length || Store.getActiveWorkout()
+    ? `<div class="card" id="muscle-card">${muscleCardInner()}</div>` : '';
+
   // ==================================================================
   //  SHARED EDITOR  — the editable exercise/set list.
   //  Used by BOTH the Today (active) view and the Edit-past-workout
@@ -429,7 +482,9 @@
   // ==================================================================
   function todayView() {
     const active = Store.getActiveWorkout();
-    const dash = dashboardCard();
+    // The heatmap sits above the start button, but below the workout once
+    // one is in progress, so logging stays at the top of the screen.
+    const dash = dashboardCard() + (active ? '' : muscleCard());
 
     if (!active) {
       // Enforce one workout per day: if today is already logged, offer to edit
@@ -470,7 +525,8 @@
         ${exerciseBlocks(active)}
         ${addExerciseButton()}
       </div>
-      <button class="btn danger ghost block" data-action="discard-workout">Discard workout</button>`;
+      <button class="btn danger ghost block" data-action="discard-workout" style="margin-bottom:14px">Discard workout</button>
+      ${muscleCard()}`;
   }
 
   // ==================================================================
@@ -811,6 +867,7 @@
   let pickerMuscle = 'All';        // exercise picker: active muscle filter
   let pickerSearch = '';           // exercise picker: search text
   let progressMuscle = 'All';      // Progress: active muscle filter for exercises
+  let bodySelected = null;         // muscle tapped on the Today heatmap
 
   // The workout the editor handlers act on: the one being edited, else the active one.
   function editableWorkout() {
@@ -865,6 +922,13 @@
 
       // ---- Shared editor actions (Today + Edit) ----
       case 'open-picker': openPicker(); break;
+      case 'body-muscle': {
+        bodySelected = bodySelected === el.dataset.muscle ? null : el.dataset.muscle;
+        const card = document.getElementById('muscle-card');
+        if (card) card.innerHTML = muscleCardInner();
+        break;
+      }
+      case 'train-muscle': pickerMuscle = el.dataset.muscle; pickerSearch = ''; openPicker(); break;
       case 'remove-exercise': {
         const idx = +el.dataset.ex, wid = editable.id;
         const [removed] = editable.exercises.splice(idx, 1);
