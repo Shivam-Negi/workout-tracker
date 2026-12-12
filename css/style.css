@@ -58,7 +58,19 @@ html, body {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   cursor: pointer;
 }
+.tab { position: relative; z-index: 1; transition: color .2s ease; }
 .tab span { font-size: 11px; }
+/* Sliding pill behind the active tab (moved by js via --i) */
+.tab-indicator {
+  position: absolute; left: 0; top: 5px; width: 25%; height: 52px; pointer-events: none;
+  transform: translateX(calc(var(--i, 0) * 100%));
+  transition: transform .38s cubic-bezier(.3,1.35,.5,1);
+  view-transition-name: tab-indicator;
+}
+.tab-indicator::before {
+  content: ''; position: absolute; inset: 0 16%; border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
 .tab.active { color: var(--accent); }
 
 /* ---- Cards & generic bits ---- */
@@ -89,7 +101,8 @@ button.btn {
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
   cursor: pointer;
 }
-button.btn:active { transform: translateY(1px); }
+button.btn { transition: transform .12s ease, background-color .15s ease; }
+button.btn:active { transform: scale(.97); }
 button.btn.primary { background: var(--accent); border-color: var(--accent); color: white; }
 button.btn.primary:active { background: var(--accent-press); }
 button.btn.ghost { background: transparent; }
@@ -146,7 +159,8 @@ label { font-size: 13px; color: var(--text-dim); display: block; margin-bottom: 
   background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
   padding: 8px 12px; border-radius: 999px; font-size: 14px; cursor: pointer;
 }
-.chip:active { border-color: var(--accent); }
+.chip { transition: transform .12s ease; }
+.chip:active { border-color: var(--accent); transform: scale(.96); }
 /* muscle-group color dot */
 .mdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; flex: none; }
 select { width: auto; }
@@ -499,3 +513,30 @@ button.btn.add-ex-btn { margin-top: 16px; border-style: dashed; color: var(--acc
 .yr-cell.today { outline: 1px solid var(--text); }
 .yr-legend { display: flex; align-items: center; justify-content: flex-end; gap: 3px; font-size: 11px; color: var(--text-dim); margin-top: 12px; }
 .yr-legend .yr-cell { width: 10px; }
+
+/* ------------------------------------------------------------------
+   Micro-animations
+------------------------------------------------------------------ */
+.set-row.pop .check.on { animation: check-pop .38s cubic-bezier(.2,1.6,.4,1); }
+@keyframes check-pop { 0% { transform: scale(.55); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.exercise-block { border-radius: 4px; }
+.exercise-block.flash { animation: ex-flash .9s ease-out; }
+@keyframes ex-flash {
+  0% { background: color-mix(in srgb, var(--good) 22%, transparent); box-shadow: 0 0 0 8px color-mix(in srgb, var(--good) 22%, transparent); }
+  100% { background: transparent; box-shadow: 0 0 0 8px transparent; }
+}
+
+/* Tab switches: slide the content in the direction of travel. */
+.app-main { view-transition-name: main; }
+::view-transition-old(main), ::view-transition-new(main) {
+  animation-duration: .28s; animation-timing-function: cubic-bezier(.3,.7,.3,1);
+}
+html[data-dir=fwd]::view-transition-old(main) { animation-name: vt-out-left; }
+html[data-dir=fwd]::view-transition-new(main) { animation-name: vt-in-right; }
+html[data-dir=back]::view-transition-old(main) { animation-name: vt-out-right; }
+html[data-dir=back]::view-transition-new(main) { animation-name: vt-in-left; }
+@keyframes vt-out-left { to { opacity: 0; transform: translateX(-36px); } }
+@keyframes vt-out-right { to { opacity: 0; transform: translateX(36px); } }
+@keyframes vt-in-right { from { opacity: 0; transform: translateX(36px); } }
+@keyframes vt-in-left { from { opacity: 0; transform: translateX(-36px); } }
+::view-transition-group(tab-indicator) { animation-duration: .38s; animation-timing-function: cubic-bezier(.3,1.35,.5,1); }

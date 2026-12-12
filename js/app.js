@@ -187,13 +187,13 @@
         <div class="ring-wrap ${hit ? 'complete' : ''}">
           ${ring(pct)}
           <div class="ring-center">
-            <div class="ring-num">${week}/${goal}</div>
+            <div class="ring-num"><span data-count="${week}">${week}</span>/${goal}</div>
             <div class="ring-sub">${hit ? 'done! 🎉' : 'this week'}</div>
           </div>
         </div>
         <div class="dash-stats">
-          <div class="stat"><div class="stat-num">${total}</div><div class="stat-lbl">total workouts</div></div>
-          ${bw ? `<div class="stat"><div class="stat-num">${bw}</div><div class="stat-lbl">body weight</div></div>` : ''}
+          <div class="stat"><div class="stat-num" data-count="${total}">${total}</div><div class="stat-lbl">total workouts</div></div>
+          ${bw ? `<div class="stat"><div class="stat-num" data-count="${bw}">${bw}</div><div class="stat-lbl">body weight</div></div>` : ''}
         </div>
       </div>`;
   }
@@ -297,7 +297,7 @@
     return `
       <div class="set-swipe">
         <div class="swipe-bg"><span class="sb-done">✓ Done</span><span class="sb-del">Delete</span></div>
-        <div class="set-row ${set.done ? 'done' : ''}" data-ex="${exIndex}" data-si="${si}"
+        <div class="set-row ${set.done ? 'done' : ''} ${justToggled === `${exIndex}:${si}` ? 'pop' : ''}" data-ex="${exIndex}" data-si="${si}"
              ${prev ? `data-prev-reps="${prev.reps || 0}" data-prev-weight="${prev.weight || 0}"` : ''}>
           <span class="setno">${si + 1}</span>
           ${stepper('reps', set.reps, prev ? prev.reps || 'reps' : 'reps', exIndex, si)}
@@ -317,7 +317,7 @@
       const isFirst = exIndex === 0, isLast = exIndex === workout.exercises.length - 1;
       const last = lastTimeFor(ex.name, workout, pool);
       return `
-      <div class="exercise-block ${allDone ? 'ex-done' : ''}">
+      <div class="exercise-block ${allDone ? 'ex-done' : ''} ${allDone && justFinishedEx === exIndex ? 'flash' : ''}">
         <div class="row spread">
           <strong>${allDone ? '✓ ' : ''}${muscleDot(exMuscle(ex))}${esc(ex.name)}</strong>
           <div class="row" style="gap:2px">
@@ -432,11 +432,21 @@
   }
 
   function toggleSetDone(workout, exIndex, setIndex) {
-    const set = workout.exercises[exIndex].sets[setIndex];
+    const ex = workout.exercises[exIndex];
+    const set = ex.sets[setIndex];
     set.done = !set.done;
     Store.upsertWorkout(workout);
     if (set.done) buzz(50); // haptic feedback on completing a set
+    animateNext({ toggled: set.done ? `${exIndex}:${setIndex}` : null, finishedEx: ex.sets.every(s => s.done) ? exIndex : null });
+  }
+
+  // Re-render once with one-shot animation flags (a set's ✓ pop, an
+  // exercise's "all done" flash), then clear them.
+  let justToggled = null, justFinishedEx = null;
+  function animateNext({ toggled = null, finishedEx = null }) {
+    justToggled = toggled; justFinishedEx = finishedEx;
     render();
+    justToggled = null; justFinishedEx = null;
   }
 
   // Show/hide the ▲ "beat last time" tag on a set row without re-rendering.
@@ -706,7 +716,7 @@
           <strong>${calYear}</strong>
           <button class="icon big" data-action="cal-next" aria-label="Next year">›</button>
         </div>
-        <div class="yr-summary"><span><b>${workouts}</b> workouts</span><span><b>${sets}</b> sets</span></div>
+        <div class="yr-summary"><span><b data-count="${workouts}">${workouts}</b> workouts</span><span><b data-count="${sets}">${sets}</b> sets</span></div>
         <div class="yr-months">${months}</div>
         <div class="yr-legend">Less <i class="yr-cell lv0"></i><i class="yr-cell lv1"></i><i class="yr-cell lv2"></i><i class="yr-cell lv3"></i><i class="yr-cell lv4"></i> More</div>
       </div>`;
@@ -1031,15 +1041,69 @@
     // (adding a set, ticking a set) keep the scroll position so the page
     // doesn't jump to the top mid-edit.
     if (currentView !== lastRenderedView) {
-      app.classList.remove('fade'); void app.offsetWidth; app.classList.add('fade');
+      if (!inViewTransition) { app.classList.remove('fade'); void app.offsetWidth; app.classList.add('fade'); }
       window.scrollTo(0, 0);
+      playEntryAnimations();
     }
     lastRenderedView = currentView;
+    moveTabIndicator();
     applyProgressFilter();    // re-apply Progress muscle filter
   }
 
-  // Leaving the edit view (via tab or navigation) always clears the edit target.
-  function go(view) { if (view !== 'edit') editingId = null; currentView = view; render(); }
+  // ---------- motion ----------
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // On entering a view: the goal ring fills from empty and numbers count up.
+  function playEntryAnimations() {
+    if (reducedMotion()) return;
+    app.querySelectorAll('.ring-fill').forEach(c => {
+      const target = c.getAttribute('stroke-dashoffset');
+      c.style.transition = 'none';
+      c.setAttribute('stroke-dashoffset', c.getAttribute('stroke-dasharray'));
+      void c.getBoundingClientRect();
+      c.style.transition = '';
+      requestAnimationFrame(() => c.setAttribute('stroke-dashoffset', target));
+    });
+    app.querySelectorAll('[data-count]').forEach(el => {
+      const to = Number(el.dataset.count);
+      if (!to) return;
+      const decimals = String(el.dataset.count).includes('.') ? 1 : 0;
+      const t0 = performance.now(), dur = 700;
+      (function tick(now) {
+        const k = Math.min(1, (now - t0) / dur);
+        const eased = 1 - Math.pow(1 - k, 3);
+        el.textContent = (to * eased).toFixed(decimals);
+        if (k < 1) requestAnimationFrame(tick);
+      })(t0);
+    });
+  }
+
+  // A pill behind the active tab that slides between tabs.
+  const tabOrder = ['today', 'history', 'progress', 'settings'];
+  const tabIndicator = document.createElement('span');
+  tabIndicator.className = 'tab-indicator';
+  document.querySelector('.tabbar').appendChild(tabIndicator);
+  function moveTabIndicator() {
+    const i = tabOrder.indexOf(currentView);
+    if (i >= 0) tabIndicator.style.setProperty('--i', i);
+  }
+
+  // Tab switches slide left/right with the View Transitions API where the
+  // browser supports it; elsewhere the plain fade is used.
+  let inViewTransition = false;
+  function go(view) {
+    if (view !== 'edit') editingId = null;
+    const from = tabOrder.indexOf(currentView), to = tabOrder.indexOf(view);
+    if (document.startViewTransition && !reducedMotion() && from >= 0 && to >= 0 && from !== to) {
+      document.documentElement.dataset.dir = to > from ? 'fwd' : 'back';
+      inViewTransition = true;
+      const t = document.startViewTransition(() => { currentView = view; render(); });
+      t.finished.finally(() => { inViewTransition = false; });
+      return;
+    }
+    currentView = view;
+    render();
+  }
 
   tabs.forEach(t => t.addEventListener('click', () => go(t.dataset.view)));
 
@@ -1110,7 +1174,7 @@
         ex.sets.forEach(s => s.done = !allDone);
         Store.upsertWorkout(editable);
         if (!allDone) buzz(60);
-        render(); break;
+        animateNext({ finishedEx: allDone ? null : +el.dataset.ex }); break;
       }
 
       case 'finish-workout': {
