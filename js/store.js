@@ -240,6 +240,19 @@ const Store = (() => {
     return upsertWorkout(w);
   }
 
+  // Multiply every stored weight (sets, body weight, routines) by `factor`,
+  // rounded to 0.1 — used when switching kg ⇄ lb.
+  function convertWeights(factor) {
+    const conv = (v) => (typeof v === 'number' && v > 0 ? Math.round(v * factor * 10) / 10 : v);
+    const fixSets = (exs) => exs.forEach(ex => ex.sets.forEach(s => { s.weight = conv(s.weight); }));
+    const workouts = getWorkouts();
+    workouts.forEach(w => { w.bodyweight = conv(w.bodyweight); fixSets(w.exercises); });
+    saveWorkouts(workouts);
+    const routines = getRoutines();
+    routines.forEach(r => fixSets(r.exercises));
+    setRoutines(routines);
+  }
+
   // ---- Settings ----
   const DEFAULT_SETTINGS = { weeklyGoal: 4, theme: 'dark' }; // weeklyGoal = target workouts per week
   function getSettings() {
@@ -282,7 +295,7 @@ const Store = (() => {
     getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
     getActiveWorkout, startWorkout, startWorkoutOn, duplicateWorkout, lastBodyweight,
     getRoutines, setRoutines, saveRoutineFrom, renameRoutine, deleteRoutine, startFromRoutine,
-    getSettings, setSetting,
+    getSettings, setSetting, convertWeights,
     exportAll, importAll, clearAll,
     uid,
   };

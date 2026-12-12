@@ -18,6 +18,7 @@
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  const unitLabel = () => Store.getSettings().unit === 'lb' ? 'lb' : 'kg';
 
   // ---------- muscle groups ----------
   const MUSCLES = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'Other'];
@@ -195,7 +196,7 @@
         </div>
         <div class="dash-stats">
           <div class="stat"><div class="stat-num" data-count="${total}">${total}</div><div class="stat-lbl">total workouts</div></div>
-          ${bw ? `<div class="stat"><div class="stat-num" data-count="${bw}">${bw}</div><div class="stat-lbl">body weight</div></div>` : ''}
+          ${bw ? `<div class="stat"><div class="stat-num" data-count="${bw}">${bw}</div><div class="stat-lbl">body weight · ${unitLabel()}</div></div>` : ''}
         </div>
       </div>`;
   }
@@ -274,7 +275,7 @@
     if (!best) return null;
     return { date: best.w.date, sets: best.ex.sets.filter(s => s.reps || s.weight) };
   }
-  const weightStep = () => 2.5;
+  const weightStep = () => unitLabel() === 'lb' ? 5 : 2.5;
   const isNum = (v) => typeof v === 'number' && !Number.isNaN(v);
   // Did this set beat the same-numbered set from last time?
   function beatsLast(set, prev) {
@@ -303,7 +304,7 @@
              ${prev ? `data-prev-reps="${prev.reps || 0}" data-prev-weight="${prev.weight || 0}"` : ''}>
           <span class="setno">${si + 1}</span>
           ${stepper('reps', set.reps, prev ? prev.reps || 'reps' : 'reps', exIndex, si)}
-          ${stepper('weight', set.weight, prev ? prev.weight || 'kg' : 'kg', exIndex, si)}
+          ${stepper('weight', set.weight, prev ? prev.weight || unitLabel() : unitLabel(), exIndex, si)}
           <button class="check ${set.done ? 'on' : ''}" data-action="toggle-set-done" data-ex="${exIndex}" data-si="${si}" aria-label="Mark set done">✓</button>
           <span class="beat-tag" ${beatsLast(set, prev) ? '' : 'hidden'} title="Beat last time">▲</span>
         </div>
@@ -328,7 +329,7 @@
             <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
           </div>
         </div>
-        ${last && last.sets.length ? `<div class="last-time">Last · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')}</div>` : ''}
+        ${last && last.sets.length ? `<div class="last-time">Last · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')} ${unitLabel()}</div>` : ''}
         <div class="stack" style="margin-top:10px">
           ${ex.sets.map((set, si) => setRow(set, si, exIndex, last && last.sets[si])).join('')}
         </div>
@@ -500,7 +501,7 @@
     const firstEver = !Store.getWorkouts().some(x => x.id !== w.id && typeof x.bodyweight === 'number' && x.bodyweight > 0);
     return `
       <div class="bw-field">
-        <label>Body weight${firstEver ? ' <span class="req">· required</span>' : ''}</label>
+        <label>Body weight (${unitLabel()})${firstEver ? ' <span class="req">· required</span>' : ''}</label>
         <input type="number" inputmode="decimal" class="bw-input" placeholder="e.g. 72"
                value="${w.bodyweight ?? ''}" data-action="edit-bodyweight" />
       </div>`;
@@ -664,12 +665,12 @@
         ? list.map(w => `
           <div class="card">
             <div class="date">${esc(workoutTitle(w))}</div>
-            <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}${workoutDuration(w) ? ' · ⏱ ' + fmtMinutes(workoutDuration(w)) : ''}${w.bodyweight ? ' · ⚖️ ' + w.bodyweight : ''}</div>
+            <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}${workoutDuration(w) ? ' · ⏱ ' + fmtMinutes(workoutDuration(w)) : ''}${w.bodyweight ? ` · ⚖️ ${w.bodyweight} ${unitLabel()}` : ''}</div>
             ${w.exercises.map(ex => `
               <div class="exercise-block">
                 <strong>${muscleDot(exMuscle(ex))}${esc(ex.name)}</strong>
                 <div class="muted" style="font-size:13px; margin-top:4px">
-                  ${ex.sets.map((s, i) => `${i + 1}: ${s.reps || 0}×${s.weight || 0}`).join(' &nbsp; ') || 'no sets'}
+                  ${ex.sets.map((s, i) => `${i + 1}: ${s.reps || 0}×${s.weight || 0}`).join(' &nbsp; ') || 'no sets'}${ex.sets.some(s => s.weight) ? ` <span class="unit">${unitLabel()}</span>` : ''}
                 </div>
               </div>`).join('')}
             <div class="row" style="gap:10px; margin-top:14px">
@@ -889,7 +890,7 @@
       const curE = points[points.length - 1].e1rm;
       summary = `
         <div class="chart-summary">
-          <span class="chart-cur">${cur}</span>
+          <span class="chart-cur">${cur}<small class="unit"> ${unitLabel()}</small></span>
           ${points.length > 1 ? `<span class="chart-delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${Math.abs(delta)} <span class="muted">since start</span></span>` : ''}
           ${!isBw && curE ? `<span class="chart-e1rm-now muted">1RM ≈ ${curE}</span>` : ''}
         </div>`;
@@ -1001,7 +1002,7 @@
     const rounded = Object.values(musclesPerWeek).some(set => allSix.every(m => set.has(m)));
     return { workouts: done.length, sets, prs, goalWeeks, rounded, bw1, bw15, big, early, late, exercises: names.size };
   }
-  const bigLiftThreshold = () => 100;
+  const bigLiftThreshold = () => unitLabel() === 'lb' ? 225 : 100;
 
   const ACHIEVEMENTS = [
     { id: 'w1', icon: '🎯', title: 'First rep', desc: 'Finish your first workout.', of: s => [s.workouts, 1] },
@@ -1024,7 +1025,7 @@
     { id: 'early', icon: '🌅', title: 'Early bird', desc: 'Start a workout before 7 am.', of: s => [s.early ? 1 : 0, 1] },
     { id: 'late', icon: '🦉', title: 'Night owl', desc: 'Start a workout after 9 pm.', of: s => [s.late ? 1 : 0, 1] },
   ];
-  const unitLabel = () => 'kg';
+
   const achDesc = (a) => typeof a.desc === 'function' ? a.desc() : a.desc;
 
   function achievementStatus() {
@@ -1116,6 +1117,13 @@
         <div class="seg-group" style="margin:0 0 14px">${themeSeg}</div>
         <label>Accent colour</label>
         <div class="swatches">${swatches}</div>
+      </div>
+
+      <div class="card">
+        <h2>Units</h2>
+        <div class="seg-group" style="margin:0">
+          ${['kg', 'lb'].map(u => `<button class="seg ${unitLabel() === u ? 'on' : ''}" data-action="set-unit" data-unit="${u}">${u}</button>`).join('')}
+        </div>
       </div>
 
       <div class="card">
@@ -1479,6 +1487,7 @@
         break;
 
       // ---- Settings ----
+      case 'set-unit': changeUnit(el.dataset.unit); break;
       case 'set-theme': Store.setSetting('theme', el.dataset.theme); applyTheme(); render(); break;
       case 'set-accent': Store.setSetting('accent', el.dataset.color); applyTheme(); render(); break;
       case 'goal-inc': Store.setSetting('weeklyGoal', clamp(Store.getSettings().weeklyGoal + 1, 1, 14)); render(); break;
@@ -1655,7 +1664,7 @@
       dur ? { label: 'duration', value: fmtMinutes(dur) } : { label: 'exercises', value: w.exercises.length },
       { label: 'sets', value: sets.length },
       { label: 'reps', value: reps },
-      top && top.weight ? { label: `top lift · ${top.name}`, value: `${top.weight} × ${top.reps || 0}` } : { label: 'exercises', value: w.exercises.length },
+      top && top.weight ? { label: `top lift · ${top.name}`, value: `${top.weight} ${unitLabel()} × ${top.reps || 0}` } : { label: 'exercises', value: w.exercises.length },
     ];
     return { stats, muscles, prs: detectPRs(w), top };
   }
@@ -1683,7 +1692,7 @@
         ${d.prs.length ? `
           <div class="recap-section">
             <div class="recap-sub">🏆 New personal record${d.prs.length > 1 ? 's' : ''}</div>
-            ${d.prs.map(p => `<div class="pr-line"><strong>${esc(p.name)}</strong><span>${p.weight}</span></div>`).join('')}
+            ${d.prs.map(p => `<div class="pr-line"><strong>${esc(p.name)}</strong><span>${p.weight} ${unitLabel()}</span></div>`).join('')}
           </div>` : ''}
         ${unlocked.length ? `
           <div class="recap-section">
@@ -1720,7 +1729,7 @@
               subtitle: fmtDate(w.date),
               stats: d.stats,
               muscles: d.muscles,
-              prs: d.prs.map(p => ({ name: p.name, value: p.weight })),
+              prs: d.prs.map(p => ({ name: p.name, value: `${p.weight} ${unitLabel()}` })),
             });
             const result = await ShareImage.share(blob, `workout-${w.date}.png`, workoutTitle(w));
             if (result === 'downloaded') UI.toast('Image saved to your downloads');
@@ -1733,6 +1742,43 @@
         const dt = new Date(w.date + 'T00:00:00');
         calYear = dt.getFullYear(); calMonth = dt.getMonth(); selectedDate = w.date;
         go('history');
+      },
+    });
+  }
+
+  // ---------- Units ----------
+  // Switching kg ⇄ lb can also convert every stored weight, so old
+  // workouts stay correct; or just relabel if they were logged wrong.
+  function changeUnit(unit) {
+    const from = unitLabel();
+    if (unit === from) return;
+    const hasData = Store.getWorkouts().some(w => w.bodyweight || w.exercises.some(ex => ex.sets.some(s => s.weight)));
+    if (!hasData) { Store.setSetting('unit', unit); render(); return; }
+    UI.sheet({
+      title: `Switch to ${unit}?`,
+      html: `
+        <p class="sheet-msg">Convert the weights you've already logged (sets, body weight, routines) from ${from} to ${unit}, or keep the numbers and only change the label?</p>
+        <button class="btn primary block" data-u="convert">Convert my numbers to ${unit}</button>
+        <button class="btn block" style="margin-top:10px" data-u="label">Keep numbers, change label</button>
+        <button class="btn ghost block" style="margin-top:10px" data-u="cancel">Cancel</button>`,
+      onMount(el, api) {
+        el.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-u]');
+          if (!b) return;
+          if (b.dataset.u !== 'cancel') {
+            if (b.dataset.u === 'convert') {
+              const backup = Store.exportAll();
+              Store.convertWeights(unit === 'lb' ? 2.20462 : 1 / 2.20462);
+              Store.setSetting('unit', unit);
+              render();
+              UI.toast(`Converted to ${unit}`, { action: 'Undo', onAction: () => { Store.importAll(backup); render(); } });
+            } else {
+              Store.setSetting('unit', unit);
+              render();
+            }
+          }
+          api.close();
+        });
       },
     });
   }

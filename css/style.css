@@ -614,3 +614,4 @@ html[data-dir=back]::view-transition-new(main) { animation-name: vt-in-left; }
   background: linear-gradient(170deg, color-mix(in srgb, #ffcc4f 20%, var(--surface-2)), var(--surface-2));
 }
 .recap-trophy span { font-size: 20px; }
+.unit { color: var(--text-dim); font-size: .8em; font-weight: 500; }
