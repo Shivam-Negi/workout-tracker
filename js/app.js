@@ -289,6 +289,84 @@
   }
   const fmtSet = (s) => `${s.reps || 0}×${s.weight || 0}`;
 
+  // ---------- "Beat last time" targets ----------
+  // Double progression: first bring every set up to your best set's reps,
+  // then add weight. Two options are offered; the first is recommended.
+  const roundW = (n) => Math.round(n * 100) / 100;
+  function targetPlans(last) {
+    const sets = (last ? last.sets : []).filter(s => Number(s.reps) > 0)
+      .map(s => ({ reps: Number(s.reps), weight: Number(s.weight) || 0 }));
+    if (!sets.length) return [];
+    const step = weightStep(), u = unitLabel();
+    const topW = Math.max(...sets.map(s => s.weight));
+    const sameWeight = sets.every(s => s.weight === sets[0].weight);
+    const bestReps = Math.max(...sets.map(s => s.reps));
+    const allEven = sameWeight && sets.every(s => s.reps === bestReps);
+    const plusRep = { kind: 'reps', title: '+1 rep', why: 'One more rep on every set', sets: sets.map(s => ({ reps: s.reps + 1, weight: s.weight })) };
+    const fill = { kind: 'fill', title: `${bestReps} on all`, why: `Match your best set (${bestReps} reps) on every set`, sets: sets.map(s => ({ reps: bestReps, weight: s.weight })) };
+    const plusW = topW > 0 ? { kind: 'weight', title: `+${step} ${u}`, why: `Add ${step} ${u}, same reps`, sets: sets.map(s => ({ reps: s.reps, weight: roundW(s.weight + step) })) } : null;
+    let plans;
+    if (sameWeight && !allEven) plans = [fill, plusW];      // finish the reps first
+    else if (allEven) plans = [plusW || plusRep, plusW ? plusRep : null]; // earned more weight
+    else plans = [plusRep, plusW];                           // pyramids / ramping sets
+    return plans.filter(Boolean);
+  }
+  // "8×107.5 · 3 sets" when every set is the same; otherwise just the part
+  // that changes: "9 · 9 · 7 reps" or "107.5 · 107.5 · 110 kg".
+  function fmtPlan(p) {
+    const sets = p.sets;
+    const same = sets.every(s => s.reps === sets[0].reps && s.weight === sets[0].weight);
+    if (same) return `${fmtSet(sets[0])}${sets[0].weight ? ' ' + unitLabel() : ''} · ${sets.length} set${sets.length > 1 ? 's' : ''}`;
+    return p.kind === 'weight' ? `${sets.map(s => s.weight).join(' · ')} ${unitLabel()}` : `${sets.map(s => s.reps).join(' · ')} reps`;
+  }
+  // The target chips under an exercise: only in the live workout, and only
+  // until you start ticking that exercise's sets.
+  function targetHTML(workout, ex, exIndex, last) {
+    const active = Store.getActiveWorkout();
+    if (!active || active.id !== workout.id || ex.sets.some(s => s.done)) return '';
+    const plans = targetPlans(last);
+    if (!plans.length) return '';
+    return `
+      <div class="target">
+        <div class="target-label">🎯 Beat last time</div>
+        <div class="target-chips">
+          ${plans.map((p, i) => `
+            <button class="target-chip ${i === 0 ? 'rec' : ''} ${ex.target === p.kind ? 'on' : ''}" data-action="use-target" data-ex="${exIndex}" data-kind="${p.kind}" aria-label="${esc(p.why)}">
+              <b>${esc(p.title)}</b><span>${esc(fmtPlan(p))}</span>
+            </button>`).join('')}
+        </div>
+      </div>`;
+  }
+  function useTarget(workout, exIndex, kind) {
+    const ex = workout.exercises[exIndex];
+    const plan = targetPlans(lastTimeFor(ex.name, workout, finishedWorkouts())).find(p => p.kind === kind);
+    if (!plan) return;
+    plan.sets.forEach((s, i) => {
+      if (!ex.sets[i]) ex.sets.push({ reps: '', weight: '', done: false });
+      if (!ex.sets[i].done) Object.assign(ex.sets[i], { reps: s.reps, weight: s.weight });
+    });
+    ex.target = kind;
+    Store.upsertWorkout(workout);
+    buzz(25);
+    render();
+    Buddy.react('cheer', pickOne(BUDDY_LINES.target).replace('{t}', fmtSet(plan.sets[0])));
+  }
+  // Sets for an exercise you're adding: last time's numbers, ready to tick
+  // or nudge up. Empty if you've never done it.
+  function prefillSets(name, workout) {
+    const last = lastTimeFor(name, workout, finishedWorkouts());
+    const sets = last ? last.sets.filter(s => s.reps || s.weight) : [];
+    return sets.length ? sets.map(s => ({ reps: s.reps, weight: s.weight, done: false })) : [{ reps: '', weight: '', done: false }];
+  }
+  // How many sets in a workout beat the same set last time.
+  function beatCount(w) {
+    const pool = finishedWorkouts();
+    return w.exercises.reduce((n, ex) => {
+      const last = lastTimeFor(ex.name, w, pool);
+      return n + ex.sets.filter((s, i) => (s.reps || s.weight) && beatsLast(s, last && last.sets[i])).length;
+    }, 0);
+  }
+
   function stepper(field, value, placeholder, exIndex, si) {
     const label = field === 'reps' ? 'reps' : 'weight';
     return `
@@ -335,6 +413,7 @@
           </div>
         </div>
         ${last && last.sets.length ? `<div class="last-time">Last · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')} ${unitLabel()}</div>` : ''}
+        ${targetHTML(workout, ex, exIndex, last)}
         ${last && last.note && !ex.note ? `<div class="last-note">📝 Last note: ${esc(last.note)}</div>` : ''}
         ${ex.note || openNotes.has(`${workout.id}:${exIndex}`) ? `
           <textarea class="ex-note" rows="1" placeholder="Note — e.g. seat height 4, felt easy" data-action="edit-note" data-ex="${exIndex}">${esc(ex.note || '')}</textarea>` : ''}
@@ -381,7 +460,7 @@
   function addExerciseToWorkout(name, muscle) {
     const w = editableWorkout();
     if (!w) return;
-    w.exercises.push({ name, muscle: muscle || 'Other', sets: [{ reps: '', weight: '', done: false }] });
+    w.exercises.push({ name, muscle: muscle || 'Other', sets: prefillSets(name, w) });
     Store.upsertWorkout(w);
     render();
     const blocks = app.querySelectorAll('.exercise-block');
@@ -454,8 +533,14 @@
     const exDone = ex.sets.every(s => s.done);
     animateNext({ toggled: set.done ? `${exIndex}:${setIndex}` : null, finishedEx: exDone ? exIndex : null });
     if (set.done) {
-      // Always a fist pump; words only now and then so it doesn't nag.
-      if (exDone) Buddy.react('cheer', pickOne(BUDDY_LINES.exerciseDone));
+      // Always a fist pump; words only now and then so it doesn't nag —
+      // except when you beat last time, which always gets a shout-out.
+      const last = lastTimeFor(ex.name, workout, finishedWorkouts());
+      const beat = beatsLast(set, last && last.sets[setIndex]);
+      const allBeat = exDone && last && ex.sets.every((s, i) => beatsLast(s, last.sets[i]));
+      if (allBeat) Buddy.react('pr', pickOne(BUDDY_LINES.beatAll));
+      else if (beat) Buddy.react('cheer', pickOne(BUDDY_LINES.beat));
+      else if (exDone) Buddy.react('cheer', pickOne(BUDDY_LINES.exerciseDone));
       else Buddy.react('cheer', Math.random() < 0.3 ? pickOne(BUDDY_LINES.cheer) : null);
     }
   }
@@ -1345,7 +1430,16 @@
     switch (action) {
       // ---- Today ----
       case 'start-workout': Store.startWorkout(); render(); break;
-      case 'start-routine': Store.startFromRoutine(el.dataset.id); buzz(30); render(); break;
+      case 'start-routine': {
+        // A routine remembers its exercises; the numbers come from the
+        // last time you did each one, so you're always building on it.
+        const w = Store.startFromRoutine(el.dataset.id);
+        if (w) {
+          w.exercises.forEach(ex => { const fresh = prefillSets(ex.name, w); if (fresh[0].reps || fresh[0].weight) ex.sets = fresh; });
+          Store.upsertWorkout(w);
+        }
+        buzz(30); render(); break;
+      }
       case 'save-routine': {
         const w = Store.getWorkout(el.dataset.id);
         if (w) showSaveRoutine(w);
@@ -1407,6 +1501,7 @@
       }
       case 'remove-set': removeSet(editable, +el.dataset.ex, +el.dataset.si); break;
       case 'toggle-set-done': toggleSetDone(editable, +el.dataset.ex, +el.dataset.si); break;
+      case 'use-target': useTarget(editable, +el.dataset.ex, el.dataset.kind); break;
       case 'step':
         // Pointer presses are handled in pointerdown (with hold-to-repeat);
         // only keyboard "clicks" (detail 0) step here.
@@ -1738,7 +1833,7 @@
       { label: 'reps', value: reps },
       top && top.weight ? { label: `top lift · ${top.name}`, value: `${top.weight} ${unitLabel()} × ${top.reps || 0}` } : { label: 'exercises', value: w.exercises.length },
     ];
-    return { stats, muscles, prs: detectPRs(w), top };
+    return { stats, muscles, prs: detectPRs(w), top, beat: beatCount(w) };
   }
 
   function showRecap(w, { fresh = false } = {}) {
@@ -1763,6 +1858,7 @@
         <div class="recap-stats">
           ${d.stats.map(s => `<div class="recap-stat"><div class="recap-num">${esc(s.value)}</div><div class="recap-lbl">${esc(s.label)}</div></div>`).join('')}
         </div>
+        ${d.beat ? `<div class="recap-beat">▲ ${d.beat} set${d.beat > 1 ? 's' : ''} beat last time</div>` : ''}
         ${d.prs.length ? `
           <div class="recap-section">
             <div class="recap-sub">🏆 New personal record${d.prs.length > 1 ? 's' : ''}</div>
@@ -2092,6 +2188,9 @@
     cheer: ['Nice!', 'Clean!', 'Strong! 💪', 'Yes!', 'Boom!', 'Smooth!', 'That’s it!', 'Keep going!'],
     exerciseDone: ['Exercise done! ✅', 'Crushed it!', 'On to the next one!', 'Done and dusted!'],
     finish: ['Workout complete! 🎉', 'You did it! Dance break! 🕺', 'Another one in the books!'],
+    beat: ['Beat last time! ▲', 'Stronger than last time! 📈', 'Progress! ▲', 'That’s a step up! 💪'],
+    beatAll: ['Beat last time on EVERY set! 🔥', 'Every set better than last time! 🚀'],
+    target: ['Target set: {t}. Let’s go! 🎯', '{t} today? You’ve got this! 💪', 'Locked in: {t} 🎯'],
     pr: ['NEW PR! 🏆 Who IS this?!', 'Personal record! I’m so proud 🥹', 'Stronger than ever! 🏆'],
   };
 
@@ -2148,6 +2247,7 @@
       case 'today':
         if (active) {
           add('add-exercise', '.add-ex-btn', 'Add exercises to this workout here ➕');
+          add('target', '.target-chip.rec', 'Tap a target to fill in today’s sets. Beat last time!');
           add('tick-set', '[data-action="toggle-set-done"]:not(.on)', 'Tick a set when it’s done — or swipe the row right. I’ll cheer!');
           add('hold-stepper', '[data-action="step"]', 'Hold + or − to change numbers fast.');
           add('finish', '[data-action="finish-workout"]', 'Done? Tap Finish to see your recap 🎉');

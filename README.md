@@ -8,6 +8,10 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
 ## Features
 - Log workouts: exercises, sets, reps, weight — with −/+ steppers, last
   session's numbers as hints, and swipe a set → to tick / ← to delete
+- Beat last time: new exercises (and routines) start with your last
+  session's numbers filled in, two one-tap targets (+1 rep or more weight)
+  suggest how to beat it, sets that beat it get a ▲, and the recap counts
+  them
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
