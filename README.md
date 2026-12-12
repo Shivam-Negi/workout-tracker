@@ -6,11 +6,19 @@ Your data lives in your browser (localStorage) on your own device.
 Built as plain HTML/CSS/JS — no build step, no dependencies.
 
 ## Features
-- Log workouts: exercises, sets, reps, weight
-- History of past workouts
-- Simple progress (best weight + total volume per exercise)
-- Exercise templates for quick logging
-- Export / import your data as JSON (your backup)
+- Log workouts: exercises, sets, reps, weight — with −/+ steppers, last
+  session's numbers as hints, and swipe a set → to tick / ← to delete
+- Live workout timer, notes per exercise, kg or lb
+- Routines: save a workout once, start it with one tap
+- Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
+- Finish recap with PRs and trophies, shareable as an image
+- History calendar with muscle-coloured days, plus a year overview
+- Progress charts you can scrub with a finger, PR markers, estimated 1RM
+- Trophies for milestones (totals only — no streaks)
+- Light / dark / auto theme and accent colours
+- Backup: share or download your data as JSON, with a reminder when it's
+  been a while; asks the browser to keep storage from being cleared
+- Slide-up sheets and Undo instead of "Are you sure?" pop-ups
 - **Installable** and **works offline** (it's a PWA)
 
 ## Run locally
@@ -25,8 +33,11 @@ python3 -m http.server 8080
 ## Project structure
 ```
 index.html          app shell + service-worker registration
-css/style.css        styling
+css/style.css        styling (design tokens at the top drive both themes)
 js/store.js          data layer (localStorage)
+js/ui.js             bottom sheets, confirm/alert sheets, toasts
+js/bodymap.js        front/back body outline for the muscle heatmap
+js/shareimage.js     draws the recap PNG and opens the share sheet
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching
