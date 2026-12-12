@@ -445,3 +445,30 @@ button.btn.add-ex-btn { margin-top: 16px; border-style: dashed; color: var(--acc
   transition: width .7s cubic-bezier(.2,.8,.2,1); transition-delay: calc(var(--i) * 80ms);
 }
 .bars-in .recap-bar { width: var(--w); }
+
+/* ------------------------------------------------------------------
+   Chart interactivity: draw-in, PR markers, 1RM line, scrubber
+------------------------------------------------------------------ */
+.chart-wrap { position: relative; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.chart-line { stroke-dasharray: 1; stroke-dashoffset: 0; animation: draw-line .9s cubic-bezier(.3,.7,.3,1); }
+@keyframes draw-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.chart-area { animation: fadein .6s ease; }
+.chart-line-e1rm { fill: none; stroke: var(--text-dim); stroke-width: 1.6; stroke-dasharray: 4 4; opacity: .8; }
+.chart-dot.pr { fill: #ffcc4f; stroke: var(--bg); stroke-width: 2; }
+.chart-scrub-line { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart-scrub-dot { fill: var(--accent); stroke: var(--text); stroke-width: 2; }
+.chart-tip {
+  position: absolute; top: -6px; pointer-events: none; white-space: nowrap;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 6px 10px; box-shadow: 0 6px 18px rgba(0,0,0,.3);
+}
+.chart-tip-val { font-weight: 800; font-size: 15px; }
+.chart-tip-lbl { font-size: 11px; color: var(--text-dim); }
+.chart-e1rm-now { font-size: 12px; margin-left: auto; }
+.chart-legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--text-dim); margin-top: 8px; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend .chip { margin-left: auto; }
+.lg-line { width: 16px; height: 3px; border-radius: 2px; background: var(--accent); display: inline-block; }
+.lg-pr { width: 9px; height: 9px; border-radius: 50%; background: #ffcc4f; display: inline-block; }
+.chip.small { padding: 5px 10px; font-size: 12px; }
+.chart-hint { font-size: 11px; margin: 10px 0 0; }

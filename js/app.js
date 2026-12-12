@@ -671,16 +671,28 @@
   //  lineChartSVG() draws the result as an inline SVG.
   // ==================================================================
 
-  // Raw time series for a metric: [{date:'YYYY-MM-DD', value}], oldest first.
+  // Estimated one-rep max (Epley). Sets over 12 reps are too far from a
+  // single to estimate well, so they're ignored.
+  function e1rm(s) {
+    const w = Number(s.weight) || 0, r = Number(s.reps) || 0;
+    if (!w || !r || r > 12) return 0;
+    return r === 1 ? w : w * (1 + r / 30);
+  }
+
+  // Raw time series for a metric: [{date, value, e1rm}], oldest first.
+  // value = body weight, or an exercise's best weight that day.
   function metricSeries(metric) {
     const out = [];
     for (const w of finishedWorkouts()) {
       if (metric === 'bodyweight') {
         if (typeof w.bodyweight === 'number' && w.bodyweight > 0) out.push({ date: w.date, value: w.bodyweight });
       } else {
-        let best = 0;
-        for (const ex of w.exercises) if (ex.name === metric) for (const s of ex.sets) best = Math.max(best, s.weight || 0);
-        if (best > 0) out.push({ date: w.date, value: best });
+        let best = 0, bestE = 0;
+        for (const ex of w.exercises) if (ex.name === metric) for (const s of ex.sets) {
+          best = Math.max(best, s.weight || 0);
+          bestE = Math.max(bestE, e1rm(s));
+        }
+        if (best > 0) out.push({ date: w.date, value: best, e1rm: bestE });
       }
     }
     return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -700,21 +712,26 @@
     const buckets = new Map();
     for (const pt of raw) {
       const { key, label } = bucketKeyLabel(pt.date, gran);
-      if (!buckets.has(key)) buckets.set(key, { label, values: [] });
+      if (!buckets.has(key)) buckets.set(key, { label, values: [], e: [] });
       buckets.get(key).values.push(pt.value);
+      buckets.get(key).e.push(pt.e1rm || 0);
     }
     return [...buckets.keys()].sort().map(k => {
       const b = buckets.get(k);
       const v = isBw ? b.values.reduce((a, c) => a + c, 0) / b.values.length : Math.max(...b.values);
-      return { label: b.label, value: Math.round(v * 10) / 10 };
+      return { label: b.label, value: Math.round(v * 10) / 10, e1rm: isBw ? 0 : Math.round(Math.max(...b.e) * 2) / 2 };
     });
   }
 
-  function lineChartSVG(points) {
+  // Geometry of the last chart drawn, for the touch scrubber.
+  let chartGeo = null;
+
+  function lineChartSVG(points, { showE1rm = false, markPRs = false } = {}) {
+    chartGeo = null;
     if (!points.length) return `<div class="empty" style="padding:30px 10px"><p class="muted">Not enough data yet — log a few more.</p></div>`;
     const W = 320, H = 180, padL = 34, padR = 12, padT = 14, padB = 26;
     const plotW = W - padL - padR, plotH = H - padT - padB;
-    const values = points.map(p => p.value);
+    const values = points.map(p => p.value).concat(showE1rm ? points.map(p => p.e1rm).filter(Boolean) : []);
     let min = Math.min(...values), max = Math.max(...values);
     if (min === max) { min -= 1; max += 1; } // flat line → give it vertical room
     const range = max - min;
@@ -730,13 +747,54 @@
     const linePts = points.map((p, i) => `${X(i).toFixed(1)},${Y(p.value).toFixed(1)}`).join(' ');
     const area = points.length > 1
       ? `<polygon points="${padL},${padT + plotH} ${linePts} ${padL + plotW},${padT + plotH}" class="chart-area"/>` : '';
-    const line = points.length > 1 ? `<polyline points="${linePts}" class="chart-line"/>` : '';
-    const dots = points.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="3.5" class="chart-dot"/>`).join('');
+    // pathLength="1" lets CSS animate the line drawing in, whatever its real length.
+    const line = points.length > 1 ? `<polyline points="${linePts}" class="chart-line" pathLength="1"/>` : '';
+    const ePts = points.map((p, i) => p.e1rm ? `${X(i).toFixed(1)},${Y(p.e1rm).toFixed(1)}` : null).filter(Boolean);
+    const eLine = showE1rm && ePts.length > 1 ? `<polyline points="${ePts.join(' ')}" class="chart-line-e1rm"/>` : '';
+
+    // A point is a PR when it beats every earlier point.
+    let runMax = -Infinity;
+    const isPR = points.map((p, i) => { const pr = i > 0 && p.value > runMax; runMax = Math.max(runMax, p.value); return pr; });
+    const dots = points.map((p, i) => markPRs && isPR[i]
+      ? `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="5" class="chart-dot pr"/>`
+      : `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="3.5" class="chart-dot"/>`).join('');
     const step = Math.max(1, Math.ceil(points.length / 5));
     const xlabels = points.map((p, i) => (i % step === 0 || i === points.length - 1)
       ? `<text x="${X(i).toFixed(1)}" y="${H - 8}" class="chart-xlabel" text-anchor="middle">${esc(p.label)}</text>` : '').join('');
+    const scrub = `<g class="chart-scrub" visibility="hidden">
+        <line x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" class="chart-scrub-line"/>
+        <circle r="6" class="chart-scrub-dot"/>
+      </g>`;
 
-    return `<svg viewBox="0 0 ${W} ${H}" class="chart" preserveAspectRatio="xMidYMid meet">${grid}${area}${line}${dots}${xlabels}</svg>`;
+    chartGeo = { W, points, xs: points.map((p, i) => X(i)), ys: points.map(p => Y(p.value)), isPR, showE1rm };
+    return `<div class="chart-wrap">
+        <svg viewBox="0 0 ${W} ${H}" class="chart" preserveAspectRatio="xMidYMid meet">${grid}${area}${eLine}${line}${dots}${xlabels}${scrub}</svg>
+        <div class="chart-tip" hidden></div>
+      </div>`;
+  }
+
+  // Move the scrubber to the point nearest a pointer position.
+  function scrubChart(wrap, clientX) {
+    if (!chartGeo) return;
+    const svg = wrap.querySelector('svg');
+    const rect = svg.getBoundingClientRect();
+    const vx = (clientX - rect.left) / rect.width * chartGeo.W;
+    let i = 0;
+    chartGeo.xs.forEach((x, k) => { if (Math.abs(x - vx) < Math.abs(chartGeo.xs[i] - vx)) i = k; });
+    const p = chartGeo.points[i];
+    const g = svg.querySelector('.chart-scrub');
+    g.setAttribute('visibility', 'visible');
+    g.querySelector('line').setAttribute('x1', chartGeo.xs[i]);
+    g.querySelector('line').setAttribute('x2', chartGeo.xs[i]);
+    g.querySelector('circle').setAttribute('cx', chartGeo.xs[i]);
+    g.querySelector('circle').setAttribute('cy', chartGeo.ys[i]);
+    const tip = wrap.querySelector('.chart-tip');
+    tip.hidden = false;
+    tip.innerHTML = `<div class="chart-tip-val">${p.value}${chartGeo.isPR[i] && progressMetric !== 'bodyweight' ? ' 🏆' : ''}</div>
+      <div class="chart-tip-lbl">${esc(p.label)}${chartGeo.showE1rm && p.e1rm ? ` · 1RM ≈ ${p.e1rm}` : ''}</div>`;
+    const px = chartGeo.xs[i] / chartGeo.W * rect.width;
+    tip.style.left = `${Math.max(0, Math.min(rect.width - tip.offsetWidth, px - tip.offsetWidth / 2))}px`;
+    if (scrubChart.last !== i) { scrubChart.last = i; buzz(5); }
   }
 
   // The summary + chart for the current metric/granularity. Rebuilt on its own
@@ -744,18 +802,29 @@
   // — that's what used to scroll them back to the start.
   function chartRegionHTML() {
     const points = bucketPoints(progressMetric, progressGran);
+    const isBw = progressMetric === 'bodyweight';
+    const showE1rm = !isBw && showE1rmLine;
     let summary = '';
     if (points.length) {
       const cur = points[points.length - 1].value;
       const delta = Math.round((cur - points[0].value) * 10) / 10;
       const up = delta >= 0;
+      const curE = points[points.length - 1].e1rm;
       summary = `
         <div class="chart-summary">
           <span class="chart-cur">${cur}</span>
           ${points.length > 1 ? `<span class="chart-delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${Math.abs(delta)} <span class="muted">since start</span></span>` : ''}
+          ${!isBw && curE ? `<span class="chart-e1rm-now muted">1RM ≈ ${curE}</span>` : ''}
         </div>`;
     }
-    return summary + lineChartSVG(points);
+    const legend = !isBw && points.length ? `
+      <div class="chart-legend">
+        <span><i class="lg-line"></i>Best weight</span>
+        <span><i class="lg-pr"></i>PR</span>
+        <button class="chip small ${showE1rm ? 'sel' : ''}" data-action="toggle-e1rm">Est. 1RM</button>
+      </div>` : '';
+    return summary + lineChartSVG(points, { showE1rm, markPRs: !isBw }) + legend
+      + (points.length > 1 ? `<p class="muted center chart-hint">Touch and drag the chart to see each point.</p>` : '');
   }
   function renderChartRegion() {
     const el = document.getElementById('chart-region');
@@ -887,6 +956,7 @@
   let pickerSearch = '';           // exercise picker: search text
   let progressMuscle = 'All';      // Progress: active muscle filter for exercises
   let bodySelected = null;         // muscle tapped on the Today heatmap
+  let showE1rmLine = false;        // Progress: overlay estimated 1RM line
 
   // The workout the editor handlers act on: the one being edited, else the active one.
   function editableWorkout() {
@@ -1095,6 +1165,7 @@
           .forEach(c => c.classList.toggle('on', c.dataset.gran === progressGran));
         renderChartRegion();
         break;
+      case 'toggle-e1rm': showE1rmLine = !showE1rmLine; renderChartRegion(); break;
       case 'progress-filter':
         progressMuscle = el.dataset.muscle;
         document.querySelectorAll('.progress-filters .filter-chip')
@@ -1161,6 +1232,18 @@
       Store.upsertWorkout(w);
     }
   });
+
+  // Chart scrubber: touch or drag across a Progress chart.
+  let scrubbing = null;
+  app.addEventListener('pointerdown', (e) => {
+    const wrap = e.target.closest('.chart-wrap');
+    if (!wrap) return;
+    scrubbing = wrap;
+    scrubChart(wrap, e.clientX);
+  });
+  app.addEventListener('pointermove', (e) => { if (scrubbing) scrubChart(scrubbing, e.clientX); });
+  window.addEventListener('pointerup', () => { scrubbing = null; });
+  window.addEventListener('pointercancel', () => { scrubbing = null; });
 
   // ==================================================================
   //  GESTURES on set rows
