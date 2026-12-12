@@ -627,3 +627,8 @@ html[data-dir=back]::view-transition-new(main) { animation-name: vt-in-left; }
 .ex-note:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .last-note { font-size: 12px; color: var(--text-dim); margin-top: 3px; font-style: italic; }
 .hist-note { font-size: 13px; color: var(--text-dim); font-style: italic; margin-top: 3px; }
+
+/* Backup */
+.backup-banner { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, var(--surface)), var(--surface)); }
+.backup-status { font-size: 13px; color: var(--text-dim); display: grid; gap: 6px; margin-bottom: 14px; line-height: 1.4; }
+.backup-status b { color: var(--text); }

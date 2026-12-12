@@ -518,6 +518,10 @@
   //  VIEW: TODAY  (dashboard + log workouts)
   // ==================================================================
   function todayView() {
+    // No backup nag in the middle of a workout.
+    return (Store.getActiveWorkout() ? '' : backupBanner()) + todayBody();
+  }
+  function todayBody() {
     const active = Store.getActiveWorkout();
     // The heatmap sits above the start button, but below the workout once
     // one is in progress, so logging stays at the top of the screen.
@@ -1172,9 +1176,16 @@
 
       <div class="card">
         <h2>Backup</h2>
-        <p class="muted" style="font-size:13px; margin-top:0">Your data lives only on this device. Export regularly!</p>
+        <p class="muted" style="font-size:13px; margin-top:0">Your data lives only on this device. Back it up somewhere safe (Drive, Files, a chat with yourself).</p>
+        <div class="backup-status">
+          <div>🕒 Last backup: <b>${lastBackupText()}</b></div>
+          <div>${storagePersisted
+            ? '🛡️ Storage is protected from automatic clearing.'
+            : '⚠️ Your browser may clear this data if the phone runs low on space or the app goes unused for a while. Installing it to your home screen helps.'}</div>
+        </div>
         <div class="stack">
-          <button class="btn block" data-action="export">⬇︎ Export data (.json)</button>
+          <button class="btn primary block" data-action="share-backup">📤 Share backup…</button>
+          <button class="btn block" data-action="export">⬇︎ Download backup (.json)</button>
           <button class="btn block" data-action="import">⬆︎ Import data from file</button>
         </div>
       </div>
@@ -1527,6 +1538,11 @@
         break;
       }
       case 'export': exportData(); break;
+      case 'share-backup': shareBackup(); break;
+      case 'backup-later':
+        Store.setSetting('backupSnoozeUntil', Date.now() + 3 * 86400e3);
+        el.closest('.backup-banner')?.remove();
+        break;
       case 'import': importData(); break;
       case 'reset':
         UI.confirm({
@@ -1912,15 +1928,85 @@
   }
 
   // ---------- Export / Import wiring ----------
+  const backupName = () => `workouts-${ymdLocal(new Date())}.json`;
+  function markBackedUp() {
+    Store.setSetting('lastExportAt', Date.now());
+    if (currentView === 'settings' || currentView === 'today') render();
+  }
   function exportData() {
     const blob = new Blob([Store.exportAll()], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `workouts-${ymdLocal(new Date())}.json`;
+    a.download = backupName();
     a.click();
     URL.revokeObjectURL(url);
+    markBackedUp();
   }
+  // Send the backup through the phone's share sheet (Drive, Files, mail,
+  // a chat...). Some browsers won't share .json, so try plain text next,
+  // and fall back to a download.
+  async function shareBackup() {
+    const text = Store.exportAll();
+    const candidates = [
+      new File([text], backupName(), { type: 'application/json' }),
+      new File([text], backupName(), { type: 'text/plain' }),
+    ];
+    const file = navigator.canShare && candidates.find(f => navigator.canShare({ files: [f] }));
+    if (!file) {
+      exportData();
+      UI.toast('Sharing files isn’t supported here — downloaded instead');
+      return;
+    }
+    try {
+      await navigator.share({ files: [file], title: 'Workout Tracker backup' });
+      markBackedUp();
+      UI.toast('Backup shared ✓');
+    } catch (err) {
+      if (err.name !== 'AbortError') { exportData(); UI.toast('Couldn’t share — downloaded instead'); }
+    }
+  }
+
+  // "3 days ago" for the last backup, or "never".
+  function lastBackupText() {
+    const t = Store.getSettings().lastExportAt;
+    if (!t) return 'never';
+    const days = Math.floor((Date.now() - t) / 86400e3);
+    return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+  }
+  // Nudge on Today once there's something worth losing and the last backup
+  // is over a week old (or never). "Later" hides it for 3 days.
+  function backupBanner() {
+    const st = Store.getSettings();
+    if (finishedWorkouts().length < 3) return '';
+    if (st.lastExportAt && Date.now() - st.lastExportAt < 7 * 86400e3) return '';
+    if (st.backupSnoozeUntil && Date.now() < st.backupSnoozeUntil) return '';
+    return `
+      <div class="card backup-banner">
+        <div class="row" style="align-items:flex-start">
+          <div style="font-size:26px">🛟</div>
+          <div style="flex:1">
+            <div style="font-weight:700">Back up your workouts</div>
+            <div class="muted" style="font-size:13px; margin-top:2px">Last backup: ${lastBackupText()}. Your data only lives on this phone.</div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn ghost" style="flex:1" data-action="backup-later">Later</button>
+          <button class="btn primary" style="flex:1" data-action="share-backup">Back up now</button>
+        </div>
+      </div>`;
+  }
+
+  // Ask the browser not to evict our storage. Installed PWAs usually get
+  // this; in a normal tab the browser may say no.
+  let storagePersisted = false;
+  (async () => {
+    try {
+      if (!navigator.storage || !navigator.storage.persist) return;
+      storagePersisted = await navigator.storage.persisted() || await navigator.storage.persist();
+      if (currentView === 'settings') render();
+    } catch { /* not supported — fine */ }
+  })();
   function importData() {
     const input = document.createElement('input');
     input.type = 'file';
