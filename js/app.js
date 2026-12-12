@@ -955,7 +955,134 @@
         <div class="chips scroll-x progress-metrics">${bwChip}${exChips}</div>
         <div class="seg-group">${grans}</div>
         <div id="chart-region">${chartRegionHTML()}</div>
+      </div>
+      ${trophiesCard()}`;
+  }
+
+  // ==================================================================
+  //  ACHIEVEMENTS — milestones computed from your data (nothing extra is
+  //  stored except which ones you've already seen). Totals only, no
+  //  streaks: missing a day never takes anything away.
+  // ==================================================================
+  function achievementStats() {
+    const done = finishedWorkouts().slice().sort((a, b) => (isBefore(a, b) ? -1 : 1));
+    const goal = Store.getSettings().weeklyGoal;
+    let sets = 0, prs = 0, bw1 = false, bw15 = false, big = false, early = false, late = false;
+    const best = {}, perWeek = {}, musclesPerWeek = {}, names = new Set();
+    let lastBw = 0;
+    for (const w of done) {
+      if (typeof w.bodyweight === 'number' && w.bodyweight > 0) lastBw = w.bodyweight;
+      const wk = weekKey(new Date(w.date + 'T00:00:00'));
+      perWeek[wk] = (perWeek[wk] || 0) + 1;
+      musclesPerWeek[wk] ||= new Set();
+      if (w.startedAt) {
+        const h = new Date(w.startedAt).getHours();
+        if (h < 7) early = true;
+        if (h >= 21) late = true;
+      }
+      for (const ex of w.exercises) {
+        names.add(ex.name);
+        musclesPerWeek[wk].add(exMuscle(ex));
+        let top = 0;
+        for (const s of ex.sets) {
+          if (!(s.reps || s.weight)) continue;
+          sets++;
+          top = Math.max(top, s.weight || 0);
+        }
+        if (best[ex.name] != null && top > best[ex.name]) prs++;
+        if (top) best[ex.name] = Math.max(best[ex.name] || 0, top);
+        if (lastBw && top >= lastBw) bw1 = true;
+        if (lastBw && top >= lastBw * 1.5) bw15 = true;
+        if (top >= bigLiftThreshold()) big = true;
+      }
+    }
+    const goalWeeks = Object.values(perWeek).filter(n => goal && n >= goal).length;
+    const allSix = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core'];
+    const rounded = Object.values(musclesPerWeek).some(set => allSix.every(m => set.has(m)));
+    return { workouts: done.length, sets, prs, goalWeeks, rounded, bw1, bw15, big, early, late, exercises: names.size };
+  }
+  const bigLiftThreshold = () => 100;
+
+  const ACHIEVEMENTS = [
+    { id: 'w1', icon: '🎯', title: 'First rep', desc: 'Finish your first workout.', of: s => [s.workouts, 1] },
+    { id: 'w10', icon: '🔟', title: 'Ten down', desc: 'Finish 10 workouts.', of: s => [s.workouts, 10] },
+    { id: 'w25', icon: '🥉', title: 'Regular', desc: 'Finish 25 workouts.', of: s => [s.workouts, 25] },
+    { id: 'w50', icon: '🥈', title: 'Committed', desc: 'Finish 50 workouts.', of: s => [s.workouts, 50] },
+    { id: 'w100', icon: '🥇', title: 'Centurion', desc: 'Finish 100 workouts.', of: s => [s.workouts, 100] },
+    { id: 's100', icon: '💯', title: '100 sets', desc: 'Log 100 sets in total.', of: s => [s.sets, 100] },
+    { id: 's500', icon: '🧱', title: '500 sets', desc: 'Log 500 sets in total.', of: s => [s.sets, 500] },
+    { id: 's1000', icon: '🏔️', title: '1,000 sets', desc: 'Log 1,000 sets in total.', of: s => [s.sets, 1000] },
+    { id: 'pr1', icon: '🏆', title: 'First PR', desc: 'Lift more than your previous best on any exercise.', of: s => [s.prs, 1] },
+    { id: 'pr10', icon: '👑', title: 'PR machine', desc: 'Set 10 personal records.', of: s => [s.prs, 10] },
+    { id: 'g1', icon: '✅', title: 'Goal getter', desc: 'Hit your weekly goal in any week.', of: s => [s.goalWeeks, 1] },
+    { id: 'g10', icon: '📆', title: 'Ten good weeks', desc: 'Hit your weekly goal in 10 different weeks (they don’t need to be in a row).', of: s => [s.goalWeeks, 10] },
+    { id: 'round', icon: '🧩', title: 'Well-rounded', desc: 'Train chest, back, shoulders, arms, legs and core in the same week.', of: s => [s.rounded ? 1 : 0, 1] },
+    { id: 'var10', icon: '🗂️', title: 'Explorer', desc: 'Log 10 different exercises.', of: s => [s.exercises, 10] },
+    { id: 'bw1', icon: '💪', title: 'Bodyweight club', desc: 'Lift your own body weight on any exercise.', of: s => [s.bw1 ? 1 : 0, 1] },
+    { id: 'bw15', icon: '🦍', title: '1.5× club', desc: 'Lift one and a half times your body weight.', of: s => [s.bw15 ? 1 : 0, 1] },
+    { id: 'big', icon: '🔩', title: '100 club', desc: () => `Lift ${bigLiftThreshold()} ${unitLabel()} in a single set.`, of: s => [s.big ? 1 : 0, 1] },
+    { id: 'early', icon: '🌅', title: 'Early bird', desc: 'Start a workout before 7 am.', of: s => [s.early ? 1 : 0, 1] },
+    { id: 'late', icon: '🦉', title: 'Night owl', desc: 'Start a workout after 9 pm.', of: s => [s.late ? 1 : 0, 1] },
+  ];
+  const unitLabel = () => 'kg';
+  const achDesc = (a) => typeof a.desc === 'function' ? a.desc() : a.desc;
+
+  function achievementStatus() {
+    const s = achievementStats();
+    return ACHIEVEMENTS.map(a => {
+      const [cur, target] = a.of(s);
+      return { ...a, cur: Math.min(cur, target), target, unlocked: cur >= target };
+    });
+  }
+  // Achievements unlocked since last checked; marks them seen.
+  function takeNewAchievements() {
+    const unlocked = achievementStatus().filter(a => a.unlocked);
+    const seen = Store.getSettings().seenAchievements || [];
+    const fresh = unlocked.filter(a => !seen.includes(a.id));
+    if (fresh.length) Store.setSetting('seenAchievements', unlocked.map(a => a.id));
+    return fresh;
+  }
+
+  function trophiesCard() {
+    const list = achievementStatus();
+    const got = list.filter(a => a.unlocked).length;
+    const newIds = new Set(takeNewAchievements().map(a => a.id));
+    // Collapsed: unlocked first, then the closest to unlocking.
+    const ordered = list.slice().sort((a, b) => (b.unlocked - a.unlocked) || (b.cur / b.target - a.cur / a.target));
+    const shown = showAllTrophies ? ordered : ordered.slice(0, 8);
+    return `
+      <div class="card">
+        <div class="row spread"><h2 style="margin:0">Trophies</h2><span class="muted" style="font-size:13px">${got} / ${list.length}</span></div>
+        <div class="trophy-grid">
+          ${shown.map(a => `
+            <button class="trophy ${a.unlocked ? 'got' : ''}" data-action="trophy" data-id="${a.id}">
+              ${newIds.has(a.id) ? '<span class="trophy-new">NEW</span>' : ''}
+              <span class="trophy-icon">${a.icon}</span>
+              <span class="trophy-title">${a.title}</span>
+              ${a.unlocked ? '' : `<span class="trophy-bar"><i style="width:${(a.cur / a.target * 100).toFixed(0)}%"></i></span>`}
+            </button>`).join('')}
+        </div>
+        <button class="btn ghost block" style="margin-top:10px" data-action="toggle-trophies">${showAllTrophies ? 'Show fewer' : `See all ${list.length}`}</button>
       </div>`;
+  }
+
+  function showTrophy(id) {
+    const a = achievementStatus().find(x => x.id === id);
+    if (!a) return;
+    UI.sheet({
+      html: `
+        <div class="center">
+          <div class="trophy-big ${a.unlocked ? 'got' : ''}">${a.icon}</div>
+          <h2 style="margin:10px 0 4px">${a.title}</h2>
+          <p class="muted" style="margin:0 0 14px">${esc(achDesc(a))}</p>
+          ${a.unlocked
+            ? `<div class="pr-line" style="justify-content:center"><span>Unlocked ✓</span></div>`
+            : `<div class="trophy-bar big"><i style="width:${(a.cur / a.target * 100).toFixed(0)}%"></i></div>
+               <p class="muted" style="font-size:13px">${a.cur} / ${a.target}</p>`}
+          <button class="btn primary block" style="margin-top:12px" data-close>OK</button>
+        </div>`,
+      onMount(el, api) { el.querySelector('[data-close]').addEventListener('click', api.close); },
+    });
   }
 
   // ==================================================================
@@ -1060,6 +1187,7 @@
   let progressMuscle = 'All';      // Progress: active muscle filter for exercises
   let bodySelected = null;         // muscle tapped on the Today heatmap
   let showE1rmLine = false;        // Progress: overlay estimated 1RM line
+  let showAllTrophies = false;     // Progress: trophy grid expanded
 
   // The workout the editor handlers act on: the one being edited, else the active one.
   function editableWorkout() {
@@ -1340,6 +1468,8 @@
           .forEach(c => c.classList.toggle('on', c.dataset.gran === progressGran));
         renderChartRegion();
         break;
+      case 'trophy': showTrophy(el.dataset.id); break;
+      case 'toggle-trophies': showAllTrophies = !showAllTrophies; render(); break;
       case 'toggle-e1rm': showE1rmLine = !showE1rmLine; renderChartRegion(); break;
       case 'progress-filter':
         progressMuscle = el.dataset.muscle;
@@ -1532,9 +1662,10 @@
 
   function showRecap(w, { fresh = false } = {}) {
     const d = recapData(w);
+    const unlocked = fresh ? takeNewAchievements() : [];
     const maxCount = Math.max(1, ...d.muscles.map(m => m.count));
     if (fresh) {
-      if (d.prs.length) { buzz([0, 80, 40, 80, 40, 140]); beep(); confetti(); }
+      if (d.prs.length || unlocked.length) { buzz([0, 80, 40, 80, 40, 140]); beep(); confetti(); }
       else buzz([0, 60, 40, 60]);
     }
     UI.sheet({
@@ -1553,6 +1684,11 @@
           <div class="recap-section">
             <div class="recap-sub">🏆 New personal record${d.prs.length > 1 ? 's' : ''}</div>
             ${d.prs.map(p => `<div class="pr-line"><strong>${esc(p.name)}</strong><span>${p.weight}</span></div>`).join('')}
+          </div>` : ''}
+        ${unlocked.length ? `
+          <div class="recap-section">
+            <div class="recap-sub">🎉 Trophy unlocked</div>
+            <div class="recap-trophies">${unlocked.map(a => `<div class="recap-trophy"><span>${a.icon}</span>${a.title}</div>`).join('')}</div>
           </div>` : ''}
         ${d.muscles.length ? `
           <div class="recap-section">
@@ -1772,5 +1908,10 @@
   // Clean up any empty finished workouts left over from an abandoned backfill,
   // so stats and the "today logged" check stay accurate.
   Store.getWorkouts().forEach(w => { if (w.done && !w.exercises.length) Store.deleteWorkout(w.id); });
+  // First run with trophies: count what's already earned as seen, so the
+  // first recap doesn't announce a pile of old milestones.
+  if (!Store.getSettings().seenAchievements) {
+    Store.setSetting('seenAchievements', achievementStatus().filter(a => a.unlocked).map(a => a.id));
+  }
   render();
 })();
