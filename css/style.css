@@ -743,3 +743,21 @@ body.has-buddy .app-main { padding-bottom: 150px; }
 @keyframes b-wave-r { from { transform: rotate(-135deg); } to { transform: rotate(-170deg); } }
 @keyframes b-spark { from { transform: scale(.8) rotate(-10deg); opacity: .6; } to { transform: scale(1.1) rotate(10deg); opacity: 1; } }
 @keyframes b-zzz { 0% { opacity: 0; transform: translateY(4px); } 30%, 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
+
+/* Rep's feature tips: mid-air pose, pointing, and the spotlighted element */
+.buddy.leaping .b-arm.l { transform: rotate(150deg); }
+.buddy.leaping .b-arm.r { transform: rotate(-150deg); }
+.buddy.leaping .b-leg.l { transform: translateY(-5px) rotate(12deg); }
+.buddy.leaping .b-leg.r { transform: translateY(-5px) rotate(-12deg); }
+.buddy.leaping .b-all { animation: none; }
+.buddy.pointing .b-arm.r { animation: b-point .9s ease-in-out infinite alternate; }
+@keyframes b-point { from { transform: rotate(-115deg); } to { transform: rotate(-135deg); } }
+.ring-wrap.buddy-spot { border-radius: 50%; }
+.buddy-spot {
+  animation: buddy-spot 1.3s ease-in-out infinite;
+}
+@keyframes buddy-spot {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 45%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .buddy-spot { animation: none; } }

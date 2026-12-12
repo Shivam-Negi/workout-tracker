@@ -1143,9 +1143,10 @@
 
       <div class="card">
         <h2>Buddy</h2>
-        <p class="muted" style="font-size:13px; margin-top:0">Rep cheers you on. Tap for a pep talk, drag to move, drag down to send on a break.</p>
+        <p class="muted" style="font-size:13px; margin-top:0">Rep cheers you on and now and then hops onto a button to show you a feature. Tap for a pep talk, drag to move, drag down to send on a break.</p>
         ${[['buddy', 'Show Rep', ['On', 'Off'], buddySettings().enabled ? 0 : 1],
-           ['buddyQuiet', 'Speech bubbles', ['On', 'Quiet'], buddySettings().quiet ? 1 : 0]].map(([key, label, opts, sel]) => `
+           ['buddyQuiet', 'Speech bubbles', ['On', 'Quiet'], buddySettings().quiet ? 1 : 0],
+           ['buddyTipsOn', 'Feature tips', ['On', 'Off'], buddySettings().tipsOn ? 0 : 1]].map(([key, label, opts, sel]) => `
           <label>${label}</label>
           <div class="seg-group" style="margin:0 0 12px">
             ${opts.map((o, i) => `<button class="seg ${i === sel ? 'on' : ''}" data-action="buddy-setting" data-key="${key}" data-idx="${i}">${o}</button>`).join('')}
@@ -1260,6 +1261,7 @@
     // (adding a set, ticking a set) keep the scroll position so the page
     // doesn't jump to the top mid-edit.
     if (currentView !== lastRenderedView) {
+      if (lastRenderedView && typeof Buddy !== 'undefined') Buddy.viewChanged();
       if (!inViewTransition) { app.classList.remove('fade'); void app.offsetWidth; app.classList.add('fade'); }
       window.scrollTo(0, 0);
       playEntryAnimations();
@@ -1543,7 +1545,7 @@
       case 'set-unit': changeUnit(el.dataset.unit); break;
       case 'buddy-setting': {
         const idx = +el.dataset.idx;
-        const value = { buddy: idx === 0, buddyQuiet: idx === 1 }[el.dataset.key];
+        const value = { buddy: idx === 0, buddyQuiet: idx === 1, buddyTipsOn: idx === 0 }[el.dataset.key];
         Store.setSetting(el.dataset.key, value);
         applyBuddySettings();
         render();
@@ -2131,9 +2133,67 @@
   const buddyChatter = () => (Store.getActiveWorkout() ? null : pickOne(BUDDY_LINES.pep));
   const buddyTapLine = () => (Math.random() < 0.3 ? buddyGreeting() : pickOne(BUDDY_LINES.pep));
 
+
+  // ---------- Feature tips: Rep hops onto a real button and explains it.
+  // Each tip: the element to stand on, and what to say. Only tips whose
+  // element is on screen are used; each one rests 3 days after showing.
+  const TIP_REST_MS = 3 * 86400e3;
+  function buddyTipCandidates() {
+    const $ = (sel) => app.querySelector(sel);
+    const st = Store.getSettings();
+    const active = Store.getActiveWorkout();
+    const list = [];
+    const add = (id, sel, text) => { const el = typeof sel === 'string' ? $(sel) : sel; if (el) list.push({ id, el, text }); };
+    switch (currentView) {
+      case 'today':
+        if (active) {
+          add('add-exercise', '.add-ex-btn', 'Add exercises to this workout here ➕');
+          add('tick-set', '[data-action="toggle-set-done"]:not(.on)', 'Tick a set when it’s done — or swipe the row right. I’ll cheer!');
+          add('hold-stepper', '[data-action="step"]', 'Hold + or − to change numbers fast.');
+          add('finish', '[data-action="finish-workout"]', 'Done? Tap Finish to see your recap 🎉');
+          add('notes', '[data-action="toggle-note"]', 'Add a note to any exercise — seat height, how it felt…');
+        } else {
+          add('start-workout', '[data-action="start-workout"]', 'Press this to start logging a workout 💪');
+          add('routines', '[data-action="start-routine"]', 'Your routines! One tap starts the whole workout.');
+          add('ring', '.ring-wrap', 'Your weekly goal ring. Fill it up! Change the goal in Settings.');
+          add('heatmap', '.bm-chip:not(.zero)', 'Tap a muscle to see what you trained for it this week.');
+          add('backup', '[data-action="export"], [data-action="share-backup"]', 'Back up your data here — it only lives on this phone.');
+        }
+        add('tab-progress', document.querySelector('.tabbar [data-view="progress"]'), 'Your charts and trophies live in Progress 📈');
+        break;
+      case 'history':
+        add('year-view', '[data-action="cal-mode"][data-mode="year"]', 'Tap Year to see your whole year at a glance.');
+        add('pick-day', '[data-action="select-day"].has', 'Tap a highlighted day to see that workout.');
+        add('recap', '[data-action="recap-workout"]', 'Open the recap to share it as an image 📸');
+        add('save-routine', '[data-action="save-routine"]', 'Save a workout as a routine to repeat it with one tap.');
+        add('copy', '[data-action="copy-workout"]', 'Copy this workout to today in one tap.');
+        add('add-past', '[data-action="add-on-day"]', 'Forgot to log? Add a workout for any day here.');
+        break;
+      case 'progress':
+        add('granularity', '[data-action="progress-gran"]:not(.on)', 'Switch to Week or Month to see the bigger picture.');
+        add('muscle-filter', '[data-action="progress-filter"]:not(.on):not(.sel)', 'Filter your exercises by muscle here.');
+        add('metric', '[data-action="progress-metric"]', 'Tap an exercise to see its progress chart.');
+        add('trophies', '[data-action="trophy"]', 'Trophies! Tap one to see how to unlock it 🏆');
+        break;
+      case 'settings':
+        add('accent', '.swatches', 'Pick a colour — my headband changes too!');
+        add('goal', '[data-action="goal-inc"]', 'Set how many workouts a week you’re aiming for.');
+        add('export', '[data-action="export"]', 'Download a backup now and then. Future you will thank you.');
+        break;
+    }
+    const seen = st.buddyTips || {}, now = Date.now();
+    // Never-seen tips first (in the order above), then the oldest; skip
+    // ones shown recently.
+    return list.filter(t => !seen[t.id] || now - seen[t.id] > TIP_REST_MS)
+      .sort((a, b) => (seen[a.id] || 0) - (seen[b.id] || 0));
+  }
+  function buddyTipShown(id) {
+    Store.setSetting('buddyTips', { ...(Store.getSettings().buddyTips || {}), [id]: Date.now() });
+  }
+
   function buddySettings() {
     const st = Store.getSettings();
-    return { enabled: st.buddy !== false, quiet: !!st.buddyQuiet };
+    return { enabled: st.buddy !== false, quiet: !!st.buddyQuiet, tipsOn: st.buddyTipsOn !== false };
   }
   function applyBuddySettings() {
     const b = buddySettings();
@@ -2170,7 +2230,8 @@
   Store.getWorkouts().forEach(w => { if (w.done && !w.exercises.length) Store.deleteWorkout(w.id); });
   // First run with trophies: count what's already earned as seen, so the
   // first recap doesn't announce a pile of old milestones.
-  Buddy.init({ greet: buddyGreeting, tapLine: buddyTapLine, chatter: buddyChatter, ...buddySettings() });
+  Buddy.init({ greet: buddyGreeting, tapLine: buddyTapLine, chatter: buddyChatter,
+    tips: buddyTipCandidates, tipShown: buddyTipShown, ...buddySettings() });
   document.body.classList.toggle('has-buddy', buddySettings().enabled);
   if (!Store.getSettings().seenAchievements) {
     Store.setSetting('seenAchievements', achievementStatus().filter(a => a.unlocked).map(a => a.id));

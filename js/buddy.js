@@ -12,7 +12,11 @@
        chatter()  → occasional idle line (or null to stay quiet)
      Buddy.say(text)                 speech bubble
      Buddy.react('cheer'|'pr'|'dance', line?)
-     Buddy.configure({ enabled, quiet })
+     Buddy.configure({ enabled, quiet, tips })
+     Buddy.viewChanged()             app switched screens: hop home, maybe a tip
+   Feature tips: opts.tips() returns [{ id, el, text }] for the screen on
+   show; Rep leaps onto the first element that fits, points at it, explains
+   it, then hops back down. opts.tipShown(id) is called after each one.
      Buddy.figure({ anim })          static SVG markup for other screens
 ================================================================== */
 const Buddy = (() => {
@@ -73,8 +77,11 @@ const Buddy = (() => {
   // ---------------- state ----------------
   const W = 64;                       // rendered width of the buddy, px
   let el, bubble, bodyEl;
-  let opts = { greet: () => null, tapLine: () => null, chatter: () => null, quiet: false, enabled: true };
-  let x = 0, facing = -1;             // facing: -1 = left, 1 = right
+  let opts = { greet: () => null, tapLine: () => null, chatter: () => null, quiet: false, enabled: true,
+               tips: () => [], tipShown: () => {}, tipsOn: true };
+  let x = 0, y = 0, facing = -1;      // y: px above the home row (≤ 0); facing: -1 = left, 1 = right
+  let perch = null;                   // { target } while standing on a feature
+  let lastTipAt = 0;
   let started = false, hiddenForSession = false;
   let talking = false, sleeping = false, walking = false, dragging = false;
   let timers = {};
@@ -91,7 +98,7 @@ const Buddy = (() => {
   function setX(nx, seconds = 0) {
     x = Math.max(8, Math.min(maxX(), nx));
     el.style.transition = seconds ? `transform ${seconds}s linear` : 'none';
-    el.style.transform = `translateX(${x}px)`;
+    el.style.transform = `translate(${x}px, ${y}px)`;
   }
   function face(dir) { facing = dir; bodyEl.classList.toggle('flip', dir > 0); }
 
@@ -149,21 +156,21 @@ const Buddy = (() => {
 
   function wanderLoop() {
     later('wander', rand(8000, 16000), () => {
-      if (!talking && !sleeping && !dragging) walkTo(rand(8, maxX()));
+      if (!talking && !sleeping && !dragging && !perch && !leaping) walkTo(rand(8, maxX()));
       wanderLoop();
     });
   }
 
   function chatterLoop() {
     later('chatter', rand(70000, 130000), () => {
-      if (!talking && !sleeping && !dragging) say(opts.chatter());
+      if (!talking && !sleeping && !dragging && !perch && !leaping) say(opts.chatter());
       chatterLoop();
     });
   }
 
   function sleepCheck() {
     later('sleep', 5000, () => {
-      if (!sleeping && !talking && !dragging && Date.now() - lastPoke > 45000) {
+      if (!sleeping && !talking && !dragging && !perch && !leaping && Date.now() - lastPoke > 45000) {
         sleeping = true;
         setMood('sleep');
         el.classList.add('sleeping');
@@ -183,9 +190,13 @@ const Buddy = (() => {
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
   // Any interaction with the app counts as "you're here".
-  function poke() {
+  function poke(e) {
     lastPoke = Date.now();
     if (sleeping) wake();
+    // Perched on a feature and you scroll or tap elsewhere: hop back down.
+    if (!perch) return;
+    if (e && e.type === 'scroll') { if (Math.abs(window.scrollY - perch.scrollY) > 40) goHome(); return; }
+    if (!(e && e.target && e.target.closest && e.target.closest('.buddy'))) goHome();
   }
 
   // ---------------- touch: tap, drag, drag-down to hide ----------------
@@ -201,6 +212,7 @@ const Buddy = (() => {
       const dx = e.clientX - start.px, dy = e.clientY - start.py;
       if (!start.moved && Math.hypot(dx, dy) < 8) return;
       start.moved = true;
+      if (perch || y) { endPerch(); y = 0; }
       dragging = true;
       el.classList.add('dragging');
       clearTimer('walk'); walking = false; el.classList.remove('walking');
@@ -244,6 +256,7 @@ const Buddy = (() => {
   function start({ enter = true, greet = true } = {}) {
     if (started || reduced() || !opts.enabled) return;
     started = true;
+    y = 0;
     el.hidden = false;
     lastPoke = Date.now();
     if (enter) {
@@ -252,10 +265,12 @@ const Buddy = (() => {
       requestAnimationFrame(() => requestAnimationFrame(() => walkTo(window.innerWidth - W - 28)));
     }
     if (greet) later('greet', enter ? 1500 : 500, () => say(opts.greet()));
-    blinkLoop(); wanderLoop(); chatterLoop(); sleepCheck();
+    blinkLoop(); wanderLoop(); chatterLoop(); sleepCheck(); tipLoop(enter ? 9000 : null);
   }
   function stop() {
     started = false;
+    endPerch(); leaping = false;
+    if (el) { el.getAnimations().forEach(a => a.cancel()); y = 0; el.style.transform = `translate(${x}px, 0px)`; }
     Object.keys(timers).forEach(clearTimer);
     if (el) { el.hidden = true; bubble.hidden = true; el.classList.remove('talking', 'walking', 'sleeping'); }
     talking = sleeping = walking = false;
@@ -277,7 +292,14 @@ const Buddy = (() => {
     // Get out of the way while typing (the keyboard pushes fixed elements up).
     document.addEventListener('focusin', (e) => { if (e.target.matches('input, textarea, select')) el.classList.add('typing'); });
     document.addEventListener('focusout', () => el.classList.remove('typing'));
-    window.addEventListener('resize', () => { if (started) setX(x); });
+    // Phones fire resize when the address bar slides; only a width change
+    // (rotation) moves Rep.
+    let lastW = window.innerWidth;
+    window.addEventListener('resize', () => {
+      if (!started || window.innerWidth === lastW) return;
+      lastW = window.innerWidth;
+      if (perch) goHome(); else setX(x);
+    });
     // Pause everything in the background; say hi again after a long break.
     document.addEventListener('visibilitychange', () => {
       if (!opts.enabled) return;
@@ -306,5 +328,108 @@ const Buddy = (() => {
     if (line) say(line);
   }
 
-  return { init, configure, say, react, figure };
+  // ---------------- feature tips ----------------
+  let leaping = false;
+  const FEET = 72;                    // px from the buddy's top to its feet
+  const homeTop = () => window.innerHeight - parseFloat(getComputedStyle(el).bottom) - bodyEl.offsetHeight;
+
+  // Arc from where Rep is to (nx, ny) — a real jump, not a slide.
+  function leapTo(nx, ny, done) {
+    const x0 = x, y0 = y;
+    nx = Math.max(8, Math.min(maxX(), nx));
+    clearTimer('walk'); walking = false; el.classList.remove('walking');
+    if (Math.abs(nx - x0) > 4) face(nx > x0 ? 1 : -1);
+    const dist = Math.hypot(nx - x0, ny - y0);
+    const lift = Math.min(90, 30 + dist * 0.25);
+    const peakY = Math.min(y0, ny) - lift;
+    const ms = Math.max(450, Math.min(850, 350 + dist * 1.1));
+    leaping = true;
+    el.classList.add('leaping');
+    el.style.transition = 'none';
+    const anim = el.animate([
+      { transform: `translate(${x0}px, ${y0}px)`, easing: 'cubic-bezier(.2,.6,.4,1)' },
+      { transform: `translate(${(x0 + nx) / 2}px, ${peakY}px)`, easing: 'cubic-bezier(.6,0,.8,.4)' },
+      { transform: `translate(${nx}px, ${ny}px)` },
+    ], { duration: ms });
+    x = nx; y = ny;
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    anim.onfinish = () => {
+      leaping = false;
+      el.classList.remove('leaping');
+      play('hop', 300); // little landing squash
+      done && done();
+    };
+  }
+
+  // Is there room to stand on this element, with the bubble above Rep?
+  function perchSpot(target) {
+    if (!target || !target.isConnected) return null;
+    const r = target.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const header = document.querySelector('.app-header');
+    const topLimit = (header ? header.getBoundingClientRect().bottom : 0) + 8;
+    const standTop = r.top - FEET;
+    if (standTop - 74 < topLimit) return null;           // no room for Rep + bubble
+    if (r.top > window.innerHeight - 20) return null;    // below the screen
+    const nx = r.left + r.width / 2 - W / 2 + (r.width > 160 ? r.width * 0.22 : 0);
+    return { nx, ny: standTop - homeTop() };
+  }
+
+  function tryTip() {
+    if (!started || hiddenForSession || opts.quiet || !opts.tipsOn) return false;
+    if (talking || sleeping || dragging || perch || leaping) return false;
+    if (document.body.classList.contains('sheet-open') || el.classList.contains('typing')) return false;
+    let list = [];
+    try { list = opts.tips() || []; } catch { list = []; }
+    for (const t of list) {
+      const spot = perchSpot(t.el);
+      if (!spot) continue;
+      lastTipAt = Date.now();
+      perch = { target: t.el, scrollY: window.scrollY };
+      leapTo(spot.nx, spot.ny, () => {
+        if (!perch) return;
+        t.el.classList.add('buddy-spot');
+        el.classList.add('pointing');
+        setMood('happy');
+        say(t.text, { force: true });
+        later('perch', Math.max(4200, Math.min(7500, 2200 + t.text.length * 70)), goHome);
+      });
+      opts.tipShown(t.id);
+      return true;
+    }
+    return false;
+  }
+
+  function endPerch() {
+    clearTimer('perch');
+    if (perch && perch.target) perch.target.classList.remove('buddy-spot');
+    perch = null;
+    if (el) el.classList.remove('pointing');
+  }
+  function goHome() {
+    if (!perch) return;
+    endPerch();
+    if (bubble && !bubble.hidden) { bubble.classList.remove('show'); later('bubbleHide', 200, () => { bubble.hidden = true; talking = false; }); }
+    clearTimer('bubble'); clearTimer('talk'); el.classList.remove('talking');
+    setMood('idle');
+    leapTo(x + rand(-40, 40), 0);
+  }
+
+  // Every minute or two, if you're around but not busy, show a feature.
+  function tipLoop(first) {
+    later('tip', first ?? rand(60000, 120000), () => {
+      const idleFor = Date.now() - lastPoke;
+      if (idleFor > 3000 && idleFor < 40000) tryTip();
+      tipLoop();
+    });
+  }
+
+  function viewChanged() {
+    if (!started) return;
+    if (perch) { endPerch(); leapTo(x, 0); }
+    // A fresh screen is a good moment for a tip, but not too often.
+    if (Date.now() - lastTipAt > 30000) later('viewTip', 2600, () => { if (Date.now() - lastPoke > 1500) tryTip(); });
+  }
+
+  return { init, configure, say, react, figure, viewChanged, tip: tryTip };
 })();

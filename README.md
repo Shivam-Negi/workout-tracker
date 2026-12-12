@@ -19,8 +19,10 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
 - Backup: share or download your data as JSON, with a reminder when it's
   been a while; asks the browser to keep storage from being cleared
 - Rep, a chibi workout buddy who greets you, wanders around, cheers your
-  sets, dances when you finish and naps when you're idle (can be turned
-  off or quieted in Settings)
+  sets, dances when you finish and naps when you're idle. Now and then Rep
+  jumps onto a real button (like "Start a workout") and explains what it
+  does. Rep, its speech bubbles and its feature tips can each be turned
+  off in Settings
 - Slide-up sheets and Undo instead of "Are you sure?" pop-ups
 - **Installable** and **works offline** (it's a PWA)
 
