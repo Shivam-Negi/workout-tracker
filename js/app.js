@@ -602,13 +602,25 @@
       if (byDate[ds]) cls.push('has');
       if (ds === todayStr) cls.push('today');
       if (ds === selectedDate) cls.push('selected');
+      // One dot per muscle group trained that day, in its colour (max 4).
+      const muscles = byDate[ds] ? [...new Set(byDate[ds].flatMap(w => w.exercises.map(exMuscle)))] : [];
+      const dots = muscles.length
+        ? `<span class="cal-dots">${muscles.slice(0, 4).map(m => `<i style="background:${muscleColor(m)}"></i>`).join('')}</span>` : '';
       cells.push(
         `<button class="${cls.join(' ')}" data-action="select-day" data-date="${ds}">
-           <span class="cal-num">${d}</span>${byDate[ds] ? '<span class="cal-dot"></span>' : ''}
+           <span class="cal-num">${d}</span>${dots}
          </button>`);
     }
 
+    const modeToggle = `
+      <div class="seg-group cal-mode">
+        <button class="seg ${calMode === 'month' ? 'on' : ''}" data-action="cal-mode" data-mode="month">Month</button>
+        <button class="seg ${calMode === 'year' ? 'on' : ''}" data-action="cal-mode" data-mode="year">Year</button>
+      </div>`;
+    if (calMode === 'year') return modeToggle + yearView(byDate);
+
     const calendar = `
+      ${modeToggle}
       <div class="card">
         <div class="cal-head">
           <button class="icon big" data-action="cal-prev" aria-label="Previous month">‹</button>
@@ -660,6 +672,44 @@
     }
 
     return calendar + detail;
+  }
+
+  // Year at a glance: 12 mini months, each day shaded by how many sets
+  // were logged. Tap a month to open it.
+  function yearView(byDate) {
+    const setsOn = (ds) => (byDate[ds] || []).reduce((n, w) => n + w.exercises.reduce((k, ex) => k + ex.sets.length, 0), 0);
+    const level = (n) => !n ? 0 : n <= 8 ? 1 : n <= 14 ? 2 : n <= 20 ? 3 : 4;
+    const todayStr = ymdLocal(new Date());
+    let workouts = 0, sets = 0;
+    const months = Array.from({ length: 12 }, (_, m) => {
+      const first = new Date(calYear, m, 1);
+      const days = new Date(calYear, m + 1, 0).getDate();
+      const blanks = (first.getDay() + 6) % 7;
+      let count = 0;
+      const cells = Array.from({ length: blanks }, () => '<i class="yr-cell blank"></i>');
+      for (let d = 1; d <= days; d++) {
+        const ds = `${calYear}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const n = setsOn(ds);
+        if (byDate[ds]) { count += byDate[ds].length; workouts += byDate[ds].length; sets += n; }
+        cells.push(`<i class="yr-cell lv${level(n)} ${ds === todayStr ? 'today' : ''}"></i>`);
+      }
+      return `
+        <button class="yr-month" data-action="open-month" data-month="${m}">
+          <div class="yr-name"><span>${first.toLocaleDateString(undefined, { month: 'short' })}</span>${count ? `<b>${count}</b>` : ''}</div>
+          <div class="yr-grid">${cells.join('')}</div>
+        </button>`;
+    }).join('');
+    return `
+      <div class="card">
+        <div class="cal-head">
+          <button class="icon big" data-action="cal-prev" aria-label="Previous year">‹</button>
+          <strong>${calYear}</strong>
+          <button class="icon big" data-action="cal-next" aria-label="Next year">›</button>
+        </div>
+        <div class="yr-summary"><span><b>${workouts}</b> workouts</span><span><b>${sets}</b> sets</span></div>
+        <div class="yr-months">${months}</div>
+        <div class="yr-legend">Less <i class="yr-cell lv0"></i><i class="yr-cell lv1"></i><i class="yr-cell lv2"></i><i class="yr-cell lv3"></i><i class="yr-cell lv4"></i> More</div>
+      </div>`;
   }
 
   // ==================================================================
@@ -950,6 +1000,7 @@
   let editReturn = 'history';      // which view to return to after editing (Today or History)
   let calYear = null, calMonth = null; // month currently shown in the History calendar
   let selectedDate = null;         // YYYY-MM-DD tapped in the calendar (null = none)
+  let calMode = 'month';           // History: 'month' calendar or 'year' overview
   let progressMetric = 'bodyweight'; // metric charted in Progress
   let progressGran = 'day';        // Day | Week | Month bucketing
   let pickerMuscle = 'All';        // exercise picker: active muscle filter
@@ -1134,11 +1185,15 @@
         selectedDate = (selectedDate === el.dataset.date) ? null : el.dataset.date;
         render(); break;
       case 'cal-prev':
-        calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; }
+        if (calMode === 'year') calYear--;
+        else { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } }
         selectedDate = null; render(); break;
       case 'cal-next':
-        calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; }
+        if (calMode === 'year') calYear++;
+        else { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } }
         selectedDate = null; render(); break;
+      case 'cal-mode': calMode = el.dataset.mode; selectedDate = null; render(); break;
+      case 'open-month': calMode = 'month'; calMonth = +el.dataset.month; selectedDate = null; render(); break;
       case 'delete-workout': {
         e.stopPropagation();
         const id = el.dataset.id;

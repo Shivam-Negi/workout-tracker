@@ -249,8 +249,9 @@ button.btn.stepper { width: 52px; height: 52px; font-size: 24px; border-radius: 
 .cal-cell.has { background: color-mix(in srgb, var(--accent) 22%, var(--surface-2)); font-weight: 700; }
 .cal-cell.today { border-color: var(--accent); }
 .cal-cell.selected { background: var(--accent); color: #fff; }
-.cal-dot { position: absolute; bottom: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-.cal-cell.selected .cal-dot { background: #fff; }
+.cal-dots { position: absolute; bottom: 5px; display: flex; gap: 2px; }
+.cal-dots i { width: 5px; height: 5px; border-radius: 50%; }
+.cal-cell.selected .cal-dots i { box-shadow: 0 0 0 1px #fff; }
 
 /* ------------------------------------------------------------------
    PR celebration overlay + confetti
@@ -472,3 +473,29 @@ button.btn.add-ex-btn { margin-top: 16px; border-style: dashed; color: var(--acc
 .lg-pr { width: 9px; height: 9px; border-radius: 50%; background: #ffcc4f; display: inline-block; }
 .chip.small { padding: 5px 10px; font-size: 12px; }
 .chart-hint { font-size: 11px; margin: 10px 0 0; }
+
+/* ------------------------------------------------------------------
+   History: year overview
+------------------------------------------------------------------ */
+.seg-group.cal-mode { margin: 0 0 14px; }
+.yr-summary { display: flex; justify-content: center; gap: 22px; font-size: 13px; color: var(--text-dim); margin: -4px 0 14px; }
+.yr-summary b { color: var(--text); font-size: 15px; }
+.yr-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.yr-month {
+  background: var(--surface-2); border: 1px solid transparent; border-radius: 12px; padding: 8px;
+  cursor: pointer; color: var(--text); font: inherit; text-align: left;
+  display: flex; flex-direction: column; justify-content: flex-start;
+}
+.yr-month:active { border-color: var(--accent); }
+.yr-name { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+.yr-name b { color: var(--accent); }
+.yr-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.yr-cell { display: block; aspect-ratio: 1; border-radius: 2px; background: color-mix(in srgb, var(--text-dim) 14%, transparent); }
+.yr-cell.blank { background: transparent; }
+.yr-cell.lv1 { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.yr-cell.lv2 { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.yr-cell.lv3 { background: color-mix(in srgb, var(--accent) 78%, transparent); }
+.yr-cell.lv4 { background: var(--accent); }
+.yr-cell.today { outline: 1px solid var(--text); }
+.yr-legend { display: flex; align-items: center; justify-content: flex-end; gap: 3px; font-size: 11px; color: var(--text-dim); margin-top: 12px; }
+.yr-legend .yr-cell { width: 10px; }
