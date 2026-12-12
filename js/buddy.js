@@ -6,13 +6,13 @@
    blinking, talking, walking, cheering, dancing, sleeping.
 
    The buddy knows nothing about workouts. app.js decides what to say:
-     Buddy.init({ greet, tapLine, chatter, quiet, voice })
+     Buddy.init({ greet, tapLine, chatter, quiet })
        greet()    → line when the app opens / you come back
        tapLine()  → line when you tap the buddy
        chatter()  → occasional idle line (or null to stay quiet)
-     Buddy.say(text)                 speech bubble (+ voice if enabled)
+     Buddy.say(text)                 speech bubble
      Buddy.react('cheer'|'pr'|'dance', line?)
-     Buddy.configure({ enabled, quiet, voice })
+     Buddy.configure({ enabled, quiet })
      Buddy.figure({ anim })          static SVG markup for other screens
 ================================================================== */
 const Buddy = (() => {
@@ -73,7 +73,7 @@ const Buddy = (() => {
   // ---------------- state ----------------
   const W = 64;                       // rendered width of the buddy, px
   let el, bubble, bodyEl;
-  let opts = { greet: () => null, tapLine: () => null, chatter: () => null, quiet: false, voice: false, enabled: true };
+  let opts = { greet: () => null, tapLine: () => null, chatter: () => null, quiet: false, enabled: true };
   let x = 0, facing = -1;             // facing: -1 = left, 1 = right
   let started = false, hiddenForSession = false;
   let talking = false, sleeping = false, walking = false, dragging = false;
@@ -103,19 +103,7 @@ const Buddy = (() => {
     later('anim', ms, () => { bodyEl.classList.remove(cls); if (!sleeping) setMood('idle'); });
   }
 
-  // ---------------- speech ----------------
-  function speak(text) {
-    if (!opts.voice || !('speechSynthesis' in window)) return;
-    try {
-      const clean = text.replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}️]/gu, '').trim();
-      if (!clean) return;
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(clean);
-      u.pitch = 1.5; u.rate = 1.08;
-      speechSynthesis.speak(u);
-    } catch { /* voice not available — bubble is enough */ }
-  }
-
+  // ---------------- speech bubble ----------------
   function say(text, { force = false } = {}) {
     if (!text || !started || hiddenForSession) return;
     if (opts.quiet && !force) return;
@@ -131,7 +119,6 @@ const Buddy = (() => {
     bubble.style.setProperty('--tail', `${W / 2 - left}px`);
     bubble.classList.remove('show'); void bubble.offsetWidth; bubble.classList.add('show');
     el.classList.add('talking');
-    speak(text);
     const talkMs = Math.min(2600, 400 + text.length * 45);
     later('talk', talkMs, () => el.classList.remove('talking'));
     later('bubble', Math.max(2600, Math.min(6500, 1600 + text.length * 65)), () => {
@@ -272,7 +259,6 @@ const Buddy = (() => {
     Object.keys(timers).forEach(clearTimer);
     if (el) { el.hidden = true; bubble.hidden = true; el.classList.remove('talking', 'walking', 'sleeping'); }
     talking = sleeping = walking = false;
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
   }
 
   function init(o) {
@@ -307,7 +293,6 @@ const Buddy = (() => {
   function configure(o) {
     const wasEnabled = opts.enabled;
     Object.assign(opts, o);
-    if (!opts.voice && 'speechSynthesis' in window) speechSynthesis.cancel();
     if (wasEnabled && !opts.enabled) stop();
     if (!wasEnabled && opts.enabled) { hiddenForSession = false; el.classList.remove('gone'); start(); }
   }

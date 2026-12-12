@@ -1145,13 +1145,11 @@
         <h2>Buddy</h2>
         <p class="muted" style="font-size:13px; margin-top:0">Rep cheers you on. Tap for a pep talk, drag to move, drag down to send on a break.</p>
         ${[['buddy', 'Show Rep', ['On', 'Off'], buddySettings().enabled ? 0 : 1],
-           ['buddyQuiet', 'Speech bubbles', ['On', 'Quiet'], buddySettings().quiet ? 1 : 0],
-           ['buddyVoice', 'Voice', ['Off', 'On'], buddySettings().voice ? 1 : 0]].map(([key, label, opts, sel]) => `
+           ['buddyQuiet', 'Speech bubbles', ['On', 'Quiet'], buddySettings().quiet ? 1 : 0]].map(([key, label, opts, sel]) => `
           <label>${label}</label>
           <div class="seg-group" style="margin:0 0 12px">
             ${opts.map((o, i) => `<button class="seg ${i === sel ? 'on' : ''}" data-action="buddy-setting" data-key="${key}" data-idx="${i}">${o}</button>`).join('')}
           </div>`).join('')}
-        ${'speechSynthesis' in window ? '' : '<p class="muted" style="font-size:12px; margin:0">Voice isn’t supported in this browser.</p>'}
       </div>
 
       <div class="card">
@@ -1545,11 +1543,10 @@
       case 'set-unit': changeUnit(el.dataset.unit); break;
       case 'buddy-setting': {
         const idx = +el.dataset.idx;
-        const value = { buddy: idx === 0, buddyQuiet: idx === 1, buddyVoice: idx === 1 }[el.dataset.key];
+        const value = { buddy: idx === 0, buddyQuiet: idx === 1 }[el.dataset.key];
         Store.setSetting(el.dataset.key, value);
         applyBuddySettings();
         render();
-        if (el.dataset.key === 'buddyVoice' && value) Buddy.say('Hi! Can you hear me? 👋', { force: true });
         break;
       }
       case 'set-theme': Store.setSetting('theme', el.dataset.theme); applyTheme(); render(); break;
@@ -2136,7 +2133,7 @@
 
   function buddySettings() {
     const st = Store.getSettings();
-    return { enabled: st.buddy !== false, quiet: !!st.buddyQuiet, voice: !!st.buddyVoice };
+    return { enabled: st.buddy !== false, quiet: !!st.buddyQuiet };
   }
   function applyBuddySettings() {
     const b = buddySettings();

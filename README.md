@@ -20,7 +20,7 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   been a while; asks the browser to keep storage from being cleared
 - Rep, a chibi workout buddy who greets you, wanders around, cheers your
   sets, dances when you finish and naps when you're idle (can be turned
-  off, quieted, or given a voice in Settings)
+  off or quieted in Settings)
 - Slide-up sheets and Undo instead of "Are you sure?" pop-ups
 - **Installable** and **works offline** (it's a PWA)
 
