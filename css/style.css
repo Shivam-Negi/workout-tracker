@@ -972,3 +972,25 @@ html[data-theme="light"] .racer.ghost .buddy-figure { filter: grayscale(1) brigh
 .goal-note { min-height: 58px; margin: 12px 4px 10px; text-align: center; font-size: 13.5px; line-height: 1.4; color: var(--text-dim); }
 .sheet button:disabled { opacity: .45; }
 .recap-fight.goal-win { background: color-mix(in srgb, var(--good) 18%, var(--surface-2)); }
+
+/* ------------------------------------------------------------------
+   What should I train today? + the recovery view of the muscle map
+------------------------------------------------------------------ */
+.suggest-btn { margin-top: 12px; border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.seg-group.bm-mode { margin: 0; }
+.bm-mode .seg { padding: 5px 12px; font-size: 12.5px; }
+.rest-key { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 12px; color: var(--text-dim); }
+.bm-rest { margin: 0 0 8px; font-size: 13px; color: var(--text-dim); }
+.rest-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rest-chip { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 10px; text-align: left; font: inherit; font-size: 11.5px; color: var(--text-dim); background: var(--surface-2); border: 1.5px solid var(--border); border-radius: 12px; }
+.rest-chip i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.rest-chip b { display: block; font-size: 13.5px; color: var(--text); }
+.rest-chip.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); }
+.sg-list { margin: 14px 0; }
+.sg-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 2px; text-align: left; font: inherit; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--border); }
+.sg-check { flex: none; width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; font-size: 14px; font-weight: 800; color: #fff; background: var(--good); border: 1.5px solid var(--good); }
+.sg-row.off .sg-check { background: none; border-color: var(--border); }
+.sg-row.off .sg-text { opacity: .5; }
+.sg-text { min-width: 0; }
+.sg-text b { display: flex; align-items: center; gap: 7px; font-size: 15px; }
+.sg-text .muted { font-size: 12.5px; }

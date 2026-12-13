@@ -21,6 +21,8 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   grand piano to the Eiffel Tower
 - Strength goals: pick a target per exercise; the chart shows a goal line
   and an estimated date from your recent trend
+- "What should I train today?": builds a workout from your own exercises
+  for the muscles that are rested, and the muscle map can show recovery
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
@@ -61,6 +63,7 @@ js/shareimage.js     draws the recap PNG and opens the share sheet
 js/buddy.js          Rep the chibi buddy: SVG drawing, animation, speech
 js/game.js           weekly boss and ghost race: the maths and drawings (no DOM)
 js/journey.js        lifting journey: milestones and the map drawing (no DOM)
+js/coach.js          what to train next, worked out from your log (no DOM)
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching

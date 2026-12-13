@@ -230,9 +230,14 @@
 
   function muscleCardInner() {
     const { counts, byEx } = muscleSetCounts(7);
+    const resting = bodyMode === 'rest';
+    const rest = Coach.rest(finishedWorkouts(), coachOpts());
+    const restColors = Object.fromEntries(Object.entries(rest).map(([m, r]) => [m, REST_COLOR[r.state]]));
+    const restShade = Object.fromEntries(Object.keys(rest).map(m => [m, 12]));
+    const days = (r) => !r ? '–' : r.days === 0 ? 'today' : `${r.days}d`;
     const legend = MUSCLES.filter(m => m !== 'Other' || counts.Other).map(m => `
       <button class="bm-chip ${m === bodySelected ? 'sel' : ''} ${counts[m] ? '' : 'zero'}" data-action="body-muscle" data-muscle="${m}">
-        ${muscleDot(m)}<span>${m}</span><b>${counts[m] || 0}</b>
+        ${resting ? `<i class="mdot" style="background:${restColors[m] || 'var(--border)'}"></i>` : muscleDot(m)}<span>${m}</span><b>${resting ? days(rest[m]) : counts[m] || 0}</b>
       </button>`).join('');
     let detail = '';
     if (bodySelected) {
@@ -243,6 +248,7 @@
         <div class="bm-detail">
           <div class="bm-detail-head">${muscleDot(bodySelected)}<strong>${bodySelected}</strong>
             <span class="muted">· ${counts[bodySelected] || 0} sets in 7 days</span></div>
+          ${rest[bodySelected] ? `<p class="bm-rest"><i class="mdot" style="background:${restColors[bodySelected]}"></i>Last trained ${agoText(rest[bodySelected].days)}, ${REST_WORD[rest[bodySelected].state]}</p>` : ''}
           ${list.length
             ? list.map(([name, n]) => `<div class="bm-ex"><span>${esc(name)}</span><span class="muted">${n} set${n !== 1 ? 's' : ''}</span></div>`).join('')
             : `<p class="muted" style="margin:6px 0 0; font-size:13px">Not trained in the last 7 days.</p>`}
@@ -250,8 +256,13 @@
         </div>`;
     }
     return `
-      <div class="row spread"><h2 style="margin:0">Muscles</h2><span class="muted" style="font-size:12px">sets · last 7 days</span></div>
-      ${BodyMap.svg({ counts, colors: MUSCLE_COLOR, selected: bodySelected })}
+      <div class="row spread"><h2 style="margin:0">Muscles</h2>
+        <div class="seg-group bm-mode">
+          <button class="seg ${resting ? '' : 'on'}" data-action="body-mode" data-mode="sets">7 days</button>
+          <button class="seg ${resting ? 'on' : ''}" data-action="body-mode" data-mode="rest">Rested</button>
+        </div></div>
+      ${BodyMap.svg({ counts: resting ? restShade : counts, colors: resting ? { ...MUSCLE_COLOR, ...restColors } : MUSCLE_COLOR, selected: bodySelected })}
+      ${resting ? `<div class="rest-key">${Object.keys(REST_COLOR).map(k => `<span><i class="mdot" style="background:${REST_COLOR[k]}"></i>${REST_WORD[k]}</span>`).join('')}</div>` : ''}
       <div class="bm-legend">${legend}</div>
       ${detail}`;
   }
@@ -921,6 +932,75 @@
   }
 
   // ==================================================================
+  //  WHAT SHOULD I TRAIN TODAY? — js/coach.js does the thinking.
+  // ==================================================================
+  const coachOpts = (extra) => ({ today: ymdLocal(new Date()), muscleOf: exMuscle, ...extra });
+  const REST_COLOR = { rested: '#35c98a', almost: '#ffb020', tired: '#ff6b6b' };
+  const REST_WORD = { rested: 'rested', almost: 'nearly rested', tired: 'still recovering' };
+  const agoText = (d) => d === 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+  const joinNames = (l) => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} & ${l[l.length - 1]}`;
+
+  function showSuggestion() {
+    const done = finishedWorkouts();
+    let plan = Coach.suggest(done, coachOpts());
+    let dropped = new Set();
+    const draft = { id: null, date: ymdLocal(new Date()) };
+    const body = () => {
+      const on = plan.exercises.filter(ex => !dropped.has(ex.name));
+      const lead = plan.muscles[0], allTired = plan.options.every(m => plan.rest[m].state !== 'rested');
+      const why = !plan.muscles.length
+        ? (allTired ? 'Everything you train has had a workout recently, so a rest day is a fine plan. Feeling fresh? Pick a muscle below.' : 'Pick at least one muscle below.')
+        : plan.muscles.some(m => plan.rest[m].state === 'tired') ? `Heads up: ${joinNames(plan.muscles.filter(m => plan.rest[m].state === 'tired').map(m => m.toLowerCase()))} may still be recovering. Go lighter if it feels sore.`
+        : `${lead} last had a workout ${agoText(plan.rest[lead].days)}${plan.muscles.length > 1 ? `, and ${joinNames(plan.muscles.slice(1).map(m => m.toLowerCase()))} ${plan.muscles.length > 2 || /s$/.test(plan.muscles[1]) ? 'are' : 'is'} ready too` : ''}.`;
+      return `
+        <p class="sheet-msg" style="margin-bottom:14px">${why}</p>
+        <div class="rest-chips">${plan.options.map(m => {
+          const r = plan.rest[m];
+          return `<button class="rest-chip ${plan.muscles.includes(m) ? 'sel' : ''}" data-m="${m}" aria-pressed="${plan.muscles.includes(m)}">
+            <i style="background:${REST_COLOR[r.state]}"></i><span><b>${m}</b>${agoText(r.days)}</span></button>`;
+        }).join('')}</div>
+        <div class="sg-list">${plan.exercises.map(ex => {
+          const sets = prefillSets(ex.name, draft).filter(s => s.reps || s.weight), off = dropped.has(ex.name);
+          return `<button class="sg-row ${off ? 'off' : ''}" data-ex="${esc(ex.name)}" aria-pressed="${!off}">
+            <span class="sg-check">${off ? '' : '✓'}</span>
+            <span class="sg-text"><b>${muscleDot(ex.muscle)}${esc(ex.name)}</b><span class="muted">${sets.length ? `${sets.length} set${sets.length > 1 ? 's' : ''} · last ${sets.slice(0, 4).map(fmtSet).join(' · ')}${sets.length > 4 ? ' …' : ''}` : 'no numbers yet'}</span></span>
+          </button>`;
+        }).join('')}</div>
+        <button class="btn primary block" data-start ${on.length ? '' : 'disabled'}>${on.length ? `Start with ${on.length} exercise${on.length > 1 ? 's' : ''}` : 'Nothing picked'}</button>
+        <p class="muted center" style="font-size:12px;margin:10px 0 0">Rested means three days for chest, back and legs, and two for the rest. It’s a rule of thumb, so trust how you feel.</p>`;
+    };
+    UI.sheet({
+      title: 'What should I train today?',
+      className: 'suggest-sheet',
+      html: `<div class="sg">${body()}</div>`,
+      onMount(el, api) {
+        const box = el.querySelector('.sg');
+        box.addEventListener('click', (e) => {
+          const b = e.target.closest('button');
+          if (!b) return;
+          if (b.dataset.m) {
+            const m = b.dataset.m;
+            plan = Coach.suggest(done, coachOpts({ pick: plan.muscles.includes(m) ? plan.muscles.filter(x => x !== m) : [...plan.muscles, m] }));
+          } else if (b.dataset.ex) {
+            if (!dropped.delete(b.dataset.ex)) dropped.add(b.dataset.ex);
+          } else if (b.hasAttribute('data-start')) {
+            if (Store.getActiveWorkout()) return api.close();
+            const picked = plan.exercises.filter(ex => !dropped.has(ex.name));
+            const w = Store.startWorkout();
+            w.name = joinNames([...new Set(picked.map(ex => ex.muscle))]);
+            w.exercises = picked.map(ex => ({ ...ex, sets: prefillSets(ex.name, w) }));
+            Store.upsertWorkout(w);
+            api.close(); buzz(30); window.scrollTo(0, 0); render();
+            return;
+          }
+          buzz(10);
+          box.innerHTML = body();
+        });
+      },
+    });
+  }
+
+  // ==================================================================
   //  VIEW: TODAY  (dashboard + log workouts)
   // ==================================================================
   function todayView() {
@@ -967,6 +1047,7 @@
           ${routines.length
             ? `<div class="routine-row">${routineCards}</div>`
             : `<p class="muted" style="font-size:13px; margin-top:0">Tip: save any finished workout as a routine (from History) to start it with one tap next time.</p>`}
+          ${finishedWorkouts().length ? '<button class="btn block suggest-btn" data-action="suggest-workout">✨ What should I train today?</button>' : ''}
           <button class="btn primary block" style="margin-top:12px" data-action="start-workout">${routines.length ? 'Start empty workout' : 'Start a workout'}</button>
         </div>
         ${bossCard()}
@@ -1891,6 +1972,7 @@
   let pickerMuscle = 'All';        // exercise picker: active muscle filter
   let pickerSearch = '';           // exercise picker: search text
   let progressMuscle = 'All';      // Progress: active muscle filter for exercises
+  let bodyMode = 'sets';           // Muscles card: sets in 7 days, or how rested
   let bodySelected = null;         // muscle tapped on the Today heatmap
   let showE1rmLine = false;        // Progress: overlay estimated 1RM line
   let showAllTrophies = false;     // Progress: trophy grid expanded
@@ -2042,6 +2124,13 @@
         if (card) card.innerHTML = muscleCardInner();
         break;
       }
+      case 'body-mode': {
+        bodyMode = el.dataset.mode; buzz(10);
+        const card = document.getElementById('muscle-card');
+        if (card) card.innerHTML = muscleCardInner();
+        break;
+      }
+      case 'suggest-workout': showSuggestion(); break;
       case 'train-muscle': pickerMuscle = el.dataset.muscle; pickerSearch = ''; openPicker(); break;
       case 'remove-exercise': {
         const idx = +el.dataset.ex, wid = editable.id;
@@ -2852,6 +2941,8 @@
           add('notes', '[data-action="toggle-note"]', 'Add a note to any exercise — seat height, how it felt…');
         } else {
           add('start-workout', '[data-action="start-workout"]', 'Press this to start logging a workout 💪');
+          add('suggest', '.suggest-btn', 'Can’t decide? I’ll pick your most rested muscles and build the workout ✨');
+          add('rest-map', '[data-action="body-mode"][data-mode="rest"]', 'See which muscles are rested and which need more time.');
           add('boss', '.boss-card', 'This week’s boss! Train to bring its health down ⚔️');
           add('routines', '[data-action="start-routine"]', 'Your routines! One tap starts the whole workout.');
           add('ring', '.ring-wrap', 'Your weekly goal ring. Fill it up! Change the goal in Settings.');
