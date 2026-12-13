@@ -862,6 +862,63 @@
   }
 
   // ==================================================================
+  //  LIFTING JOURNEY — js/journey.js has the milestones and the map.
+  // ==================================================================
+  // Everything finished so far, in kg (milestones are in kg). `without`
+  // leaves one workout out, to see what it added.
+  function liftedKg(without) {
+    const inKg = unitLabel() === 'lb' ? Game.KG_PER_LB : 1;
+    return Game.ledger(gameWorkouts(), gameOpts())
+      .reduce((n, e) => n + (e.done && e.id !== without ? e.volume : 0), 0) * inKg;
+  }
+  // 38.4 tonnes, or pounds for people who train in pounds.
+  function fmtTotal(kg) {
+    if (unitLabel() === 'lb') return `${fmtNum(kg / Game.KG_PER_LB)} lb`;
+    if (kg < 1000) return `${fmtNum(kg)} kg`;
+    const t = kg / 1000;
+    return `${t >= 100 ? fmtNum(t) : (Math.floor(t * 10) / 10).toLocaleString()} tonnes`;
+  }
+
+  function journeyCard() {
+    const st = Journey.status(liftedKg());
+    return `
+      <button class="card journey-card" data-action="open-journey">
+        <span class="row spread"><span class="card-h">Lifting journey</span><span class="muted" style="font-size:13px">${st.passed} / ${Journey.STOPS.length}</span></span>
+        <span class="jtotal">${fmtTotal(st.kg)}<small> lifted so far</small></span>
+        <span class="jline">
+          <span class="jend">${st.last ? st.last.icon : '🏠'}</span>
+          <span class="jbar"><i style="width:${(st.pct * 100).toFixed(1)}%"></i></span>
+          <span class="jend ${st.next ? 'todo' : ''}">${st.next ? st.next.icon : '🏁'}</span>
+        </span>
+        <span class="boss-sub">${st.next ? `${fmtTotal(st.left)} to go until you’ve lifted ${st.next.name}` : 'You’ve lifted everything on the map!'}</span>
+      </button>`;
+  }
+
+  function showJourney() {
+    const st = Journey.status(liftedKg());
+    const car = st.kg / 1500;
+    UI.sheet({
+      title: `${fmtTotal(st.kg)} lifted`,
+      className: 'journey-sheet',
+      html: `
+        <p class="sheet-msg" style="margin-bottom:12px">${st.last ? `You’ve lifted ${st.last.name} ${st.last.icon}${car >= 3 ? `. That’s also ${fmtNum(Math.floor(car))} family cars` : ''}.` : 'Finish a workout to take the first steps.'}</p>
+        <div class="jscroll">${Journey.map(st, { weight: fmtTotal, rep: buddySettings().enabled ? Buddy.figure({ anim: 'idle', mood: 'happy' }) : '<span class="jpin">📍</span>' })}</div>
+        <p class="muted" style="font-size:12.5px;margin:10px 0 0">Reps × weight from every finished workout. Sets without a weight count half your body weight per rep. Real-world weights are approximate.</p>
+        <div class="sheet-actions"><button class="btn primary" data-close>Close</button></div>`,
+      onMount(el, api) {
+        el.querySelector('[data-close]').addEventListener('click', api.close);
+        const box = el.querySelector('.jscroll'), here = el.querySelector('.jhere');
+        box.scrollTop = here.offsetTop - box.clientHeight * 0.6;
+      },
+    });
+  }
+
+  // Milestones this workout carried you past.
+  function newStops(w) {
+    return Journey.STOPS.slice(Journey.status(liftedKg(w.id)).passed, Journey.status(liftedKg()).passed);
+  }
+
+  // ==================================================================
   //  VIEW: TODAY  (dashboard + log workouts)
   // ==================================================================
   function todayView() {
@@ -1420,6 +1477,7 @@
         <div class="seg-group">${grans}</div>
         <div id="chart-region">${chartRegionHTML()}</div>
       </div>
+      ${journeyCard()}
       ${trophiesCard()}`;
   }
 
@@ -1977,6 +2035,7 @@
       case 'open-metric-picker': openMetricPicker(); break;
       case 'open-boss': showBoss(); break;
       case 'open-race': showRace(); break;
+      case 'open-journey': showJourney(); break;
       case 'progress-gran':
         progressGran = el.dataset.gran;
         document.querySelectorAll('.seg-group .seg')
@@ -2192,12 +2251,13 @@
     const d = recapData(w);
     const unlocked = fresh ? takeNewAchievements() : [];
     const maxCount = Math.max(1, ...d.muscles.map(m => m.count));
+    const stops = fresh ? newStops(w) : [];
     if (fresh) {
       // Un-ticked sets count once you finish, so this can be the final blow.
       const b = bossState();
       const won = b.defeated && Store.getSettings().bossCelebrated !== b.key;
       if (won) Store.setSetting('bossCelebrated', b.key);
-      if (d.prs.length || unlocked.length || won) { buzz([0, 80, 40, 80, 40, 140]); beep(); confetti(); }
+      if (d.prs.length || unlocked.length || won || stops.length) { buzz([0, 80, 40, 80, 40, 140]); beep(); confetti(); }
       else buzz([0, 60, 40, 60]);
     }
     UI.sheet({
@@ -2216,6 +2276,8 @@
         </div>
         ${recapFight(w)}
         ${recapRace(w)}
+        ${stops.map(s => `<div class="recap-fight"><span class="recap-ghost beaten">${s.icon}</span>
+          <div><b>You’ve now lifted ${s.name}!</b><span class="muted">${fmtTotal(liftedKg())} in total · lifting journey</span></div></div>`).join('')}
         ${d.beat ? `<div class="recap-beat">▲ ${d.beat} set${d.beat > 1 ? 's' : ''} beat last time</div>` : ''}
         ${d.prs.length ? `
           <div class="recap-section">
@@ -2582,6 +2644,9 @@
     if (b.defeated) ideas.push(`${b.boss.name} is down! 🏆 A new boss comes Monday.`);
     else if (b.damage > 0) ideas.push(`${b.boss.name} has ${fmtNum(b.left)} health left. Let’s finish it! ⚔️`);
     else ideas.push(`${b.boss.name} is this week’s boss. Ready to fight? ⚔️`);
+    const trip = Journey.status(liftedKg());
+    if (trip.next && trip.pct > 0.5) ideas.push(`${fmtTotal(trip.left)} more and you’ve lifted ${trip.next.name}! ${trip.next.icon}`);
+    else if (trip.last) ideas.push(`You’ve lifted ${trip.last.name} so far! ${trip.last.icon}`);
     if (goal && week >= goal) ideas.push('Weekly goal: smashed! Bonus round? 😎');
     else if (goal && goal - week === 1) ideas.push('Just ONE more workout to hit your weekly goal!');
     else if (week === 0) ideas.push('New week, clean slate. Let’s go!');
@@ -2639,6 +2704,7 @@
         add('granularity', '[data-action="progress-gran"]:not(.on)', 'Switch to Week or Month to see the bigger picture.');
         add('metric-picker', '.metric-picker', 'Tap here to chart any exercise — search it or filter by muscle.');
         add('quick-metric', '.quick-metric:not(.sel)', 'Your recent exercises — one tap to switch the chart.');
+        add('journey', '.journey-card', 'Everything you’ve ever lifted, added up. Tap to see how far we’ve climbed! 🗺️');
         add('trophies', '[data-action="trophy"]', 'Trophies! Tap one to see how to unlock it 🏆');
         break;
       case 'settings':

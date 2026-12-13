@@ -17,6 +17,8 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   beaten bosses join a collection (missing a week costs nothing)
 - Race your ghost: a live track against the last time you did the same
   workout, compared set for set on weight lifted (never on time)
+- Lifting journey: your all-time total climbs an illustrated map, from a
+  grand piano to the Eiffel Tower
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
@@ -56,6 +58,7 @@ js/bodymap.js        front/back body outline for the muscle heatmap
 js/shareimage.js     draws the recap PNG and opens the share sheet
 js/buddy.js          Rep the chibi buddy: SVG drawing, animation, speech
 js/game.js           weekly boss and ghost race: the maths and drawings (no DOM)
+js/journey.js        lifting journey: milestones and the map drawing (no DOM)
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching

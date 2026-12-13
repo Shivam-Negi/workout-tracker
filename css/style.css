@@ -907,3 +907,43 @@ html[data-theme="light"] .racer.ghost .buddy-figure { filter: grayscale(1) brigh
 .buddy-figure.anim-run .b-all { animation: b-walkbob .34s ease-in-out infinite; }
 .recap-ghost { flex: none; width: 54px; font-size: 34px; text-align: center; opacity: .55; }
 .recap-ghost.beaten { opacity: 1; }
+
+/* ------------------------------------------------------------------
+   Lifting journey (js/journey.js)
+------------------------------------------------------------------ */
+.journey-card { width: 100%; display: block; text-align: left; color: var(--text); font: inherit; cursor: pointer; transition: transform .12s ease; }
+.journey-card:active { transform: scale(.985); }
+.card-h { font-size: 16px; font-weight: 700; }
+.jtotal { display: block; font-size: 26px; font-weight: 800; margin: 8px 0 8px; }
+.jtotal small { font-size: 13px; font-weight: 500; color: var(--text-dim); }
+.jline { display: flex; align-items: center; gap: 10px; }
+.jend { font-size: 26px; line-height: 1; }
+.jend.todo { filter: grayscale(1); opacity: .55; }
+.jbar { flex: 1; height: 10px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.jbar i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, var(--accent), var(--good)); }
+.journey-card .boss-sub { display: block; margin-top: 8px; }
+
+.jscroll { position: relative; height: 56vh; overflow-y: auto; border-radius: 16px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.jmap { position: relative; width: 100%; }
+.jmap > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.jroad, .jdash, .jwalked { fill: none; stroke-linecap: round; }
+.jroad { stroke: rgba(0,0,0,.28); stroke-width: 15; }
+.jdash { stroke: rgba(255,255,255,.75); stroke-width: 2.5; stroke-dasharray: 3 9; }
+.jwalked { stroke: #ffcc4f; stroke-width: 8; }
+.jstop { position: absolute; width: 0; height: 0; }
+.jicon {
+  position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 27px; background: rgba(18,20,34,.72); border: 3px solid rgba(255,255,255,.35);
+}
+.jstop:not(.got) .jicon { filter: grayscale(1) brightness(.8); }
+.jstop.got .jicon { background: #fff8e1; border-color: #ffcc4f; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.jstop.next .jicon { filter: none; border-color: #fff; border-style: dashed; }
+.jlabel {
+  position: absolute; left: 33px; top: 0; transform: translateY(-50%); width: max-content; max-width: 120px; padding: 5px 9px; border-radius: 10px;
+  background: rgba(12,14,28,.72); color: rgba(255,255,255,.78); font-size: 11px; line-height: 1.25;
+}
+.jlabel b { display: block; font-size: 12px; color: #fff; }
+.jstop.flip .jlabel { left: auto; right: 33px; text-align: right; }
+.jhere { position: absolute; width: 54px; height: 65px; transform: translate(-50%, -94%); pointer-events: none; filter: drop-shadow(0 3px 5px rgba(0,0,0,.45)); z-index: 2; }
+.jhere .buddy-figure { width: 100%; height: 100%; }
+.jpin { display: block; text-align: center; font-size: 40px; line-height: 65px; }
