@@ -994,3 +994,14 @@ html[data-theme="light"] .racer.ghost .buddy-figure { filter: grayscale(1) brigh
 .sg-text { min-width: 0; }
 .sg-text b { display: flex; align-items: center; gap: 7px; font-size: 15px; }
 .sg-text .muted { font-size: 12.5px; }
+
+/* Plateau alert: in the workout (replaces the target chips) and on Progress */
+.target.plateau, .plateau-strip { padding: 10px 12px 12px; border-radius: 14px; border: 1px solid color-mix(in srgb, #ffb020 45%, var(--border)); background: color-mix(in srgb, #ffb020 9%, var(--surface)); }
+.target.plateau .target-label { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text); }
+.plateau-why, .plateau-strip p { margin: 4px 0 10px; font-size: 12.5px; line-height: 1.4; color: var(--text-dim); }
+.plateau-strip { margin-top: 14px; font-size: 14px; }
+.plateau-strip p { margin-bottom: 0; }
+.plateau-later { flex: none; padding: 6px 0 6px 12px; border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--accent); }
+.target.plateau .target-chip.rec { border-color: var(--border); }
+.target.plateau .target-chip.rec b::after { content: none; }
+.target.plateau .target-chip.on { border-color: var(--accent); }

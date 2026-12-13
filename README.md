@@ -23,6 +23,8 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   and an estimated date from your recent trend
 - "What should I train today?": builds a workout from your own exercises
   for the muscles that are rested, and the muscle map can show recovery
+- Plateau alert: when a lift hasn't improved in four sessions, Rep offers
+  a lighter day or a different rep range, ready to tap
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days

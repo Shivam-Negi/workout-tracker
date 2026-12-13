@@ -284,7 +284,7 @@
     for (const w of pool) {
       if (w.id === workout.id || w.date > workout.date) continue;
       const ex = w.exercises.find(e => e.name === name);
-      if (!ex) continue;
+      if (!ex || ex.target === 'light') continue; // a planned light day isn't the one to beat
       if (!best || w.date > best.w.date || (w.date === best.w.date && w.createdAt > best.w.createdAt)) best = { w, ex };
     }
     if (!best) return null;
@@ -328,18 +328,22 @@
     const sets = p.sets;
     const same = sets.every(s => s.reps === sets[0].reps && s.weight === sets[0].weight);
     if (same) return `${fmtSet(sets[0])}${sets[0].weight ? ' ' + unitLabel() : ''} · ${sets.length} set${sets.length > 1 ? 's' : ''}`;
+    if (p.kind === 'light' && sets[0].weight && sets.every(s => s.weight === sets[0].weight)) return `${sets[0].weight} ${unitLabel()} · ${sets.length} sets`;
     return p.kind === 'weight' ? `${sets.map(s => s.weight).join(' · ')} ${unitLabel()}` : `${sets.map(s => s.reps).join(' · ')} reps`;
   }
   // The target chips under an exercise: only in the live workout, and only
   // until you start ticking that exercise's sets.
-  function targetHTML(workout, ex, exIndex, last) {
+  function targetHTML(workout, ex, exIndex, last, stuck) {
     const active = Store.getActiveWorkout();
     if (!active || active.id !== workout.id || ex.sets.some(s => s.done)) return '';
-    const plans = targetPlans(last);
+    const plans = stuck && last ? shakeUpPlans(stuck, last) : targetPlans(last);
     if (!plans.length) return '';
     return `
-      <div class="target">
-        <div class="target-label">🎯 Beat last time</div>
+      <div class="target ${stuck ? 'plateau' : ''}">
+        ${stuck ? `<div class="row spread"><div class="target-label">🧱 ${stuckText(stuck)}</div>
+          <button class="plateau-later" data-action="plateau-later" data-name="${esc(ex.name)}">Not now</button></div>
+          <p class="plateau-why">Try a change today. Either one often gets a lift moving again.</p>`
+          : '<div class="target-label">🎯 Beat last time</div>'}
         <div class="target-chips">
           ${plans.map((p, i) => `
             <button class="target-chip ${i === 0 ? 'rec' : ''} ${ex.target === p.kind ? 'on' : ''}" data-action="use-target" data-ex="${exIndex}" data-kind="${p.kind}" aria-label="${esc(p.why)}">
@@ -348,9 +352,57 @@
         </div>
       </div>`;
   }
+  // ---------- Plateaus ----------
+  const findPlateaus = () => Coach.plateaus(finishedWorkouts(), { today: ymdLocal(new Date()), since: Store.getSettings().plateauSince });
+  const stuckText = (p) => `Stuck at ${p.top ? `${p.top} ${unitLabel()}` : `${p.reps} reps`} for ${p.sessions} sessions`;
+  const PLAN_WHY = { light: 'An easier day to recover', range: 'A different rep range' };
+  const shakeUpPlans = (p, last) => Coach.shakeUps(p, last.sets, weightStep()).map(x => ({ ...x, why: PLAN_WHY[x.kind] }));
+  // Start counting afresh from a date: you tried something new, or said not now.
+  function resetPlateau(name, date) {
+    Store.setSetting('plateauSince', { ...Store.getSettings().plateauSince, [name]: date });
+  }
+  function postponePlateau(name) {
+    const before = Store.getSettings().plateauSince || {};
+    resetPlateau(name, ymdLocal(new Date()));
+    render();
+    UI.toast('OK, I’ll leave it for a few sessions.', { action: 'Undo', onAction: () => { Store.setSetting('plateauSince', before); render(); } });
+  }
+  // On finishing: a change you tried restarts the count. A "lighter day"
+  // that ended up heavy again counts as a normal session.
+  function settleShakeUps(w) {
+    const top = (sets) => Math.max(0, ...sets.map(s => Number(s.weight) || 0));
+    for (const ex of w.exercises) {
+      if (ex.target === 'light') {
+        const last = lastTimeFor(ex.name, w, finishedWorkouts());
+        if (last && top(last.sets) && top(ex.sets) >= top(last.sets) * 0.95) { delete ex.target; continue; }
+        resetPlateau(ex.name, w.date);
+      } else if (ex.target === 'range') {
+        const before = new Date(w.date + 'T00:00:00');
+        before.setDate(before.getDate() - 1); // this session is the new starting point
+        resetPlateau(ex.name, ymdLocal(before));
+      }
+    }
+  }
+  // Under the chart on Progress.
+  function plateauStrip(name) {
+    const p = findPlateaus()[name];
+    if (!p) return '';
+    return `
+      <div class="plateau-strip">
+        <div class="row spread"><b>🧱 ${stuckText(p)}</b><button class="plateau-later" data-action="plateau-later" data-name="${esc(name)}">Not now</button></div>
+        <p>It happens to everyone. Next time you do it, I’ll offer a lighter day or a new rep range, ready to tap.</p>
+      </div>`;
+  }
+  // Rep points it out when a workout with a stuck lift starts.
+  function plateauHeadsUp(w) {
+    const stuck = findPlateaus(), ex = w && w.exercises.find(e => stuck[e.name]);
+    if (ex) setTimeout(() => Buddy.say(`${ex.name} has been stuck for ${stuck[ex.name].sessions} sessions. Let’s try something different today! 🧱🔨`), 900);
+  }
+
   function useTarget(workout, exIndex, kind) {
     const ex = workout.exercises[exIndex];
-    const plan = targetPlans(lastTimeFor(ex.name, workout, finishedWorkouts())).find(p => p.kind === kind);
+    const last = lastTimeFor(ex.name, workout, finishedWorkouts()), stuck = findPlateaus()[ex.name];
+    const plan = [...targetPlans(last), ...(stuck && last ? shakeUpPlans(stuck, last) : [])].find(p => p.kind === kind);
     if (!plan) return;
     plan.sets.forEach((s, i) => {
       if (!ex.sets[i]) ex.sets.push({ reps: '', weight: '', done: false });
@@ -360,6 +412,7 @@
     Store.upsertWorkout(workout);
     buzz(25);
     render();
+    if (PLAN_WHY[kind]) { Buddy.react('cheer', pickOne(BUDDY_LINES[kind])); return; }
     Buddy.react('cheer', pickOne(BUDDY_LINES.target).replace('{t}', fmtSet(plan.sets[0])));
   }
   // Sets for an exercise you're adding: last time's numbers, ready to tick
@@ -406,7 +459,7 @@
 
   function exerciseBlocks(workout) {
     if (!workout.exercises.length) return `<p class="muted">Add an exercise below to begin.</p>`;
-    const pool = finishedWorkouts();
+    const pool = finishedWorkouts(), stuck = findPlateaus();
     const showHint = !Store.getSettings().swipeHintSeen && workout.exercises.some(ex => ex.sets.length);
     return (showHint ? `<p class="hint">Tip: swipe a set → to tick it, ← to delete it.</p>` : '') + workout.exercises.map((ex, exIndex) => {
       const allDone = ex.sets.length && ex.sets.every(s => s.done);
@@ -424,7 +477,7 @@
           </div>
         </div>
         ${last && last.sets.length ? `<div class="last-time">Last · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')} ${unitLabel()}</div>` : ''}
-        ${targetHTML(workout, ex, exIndex, last)}
+        ${targetHTML(workout, ex, exIndex, last, stuck[ex.name])}
         ${last && last.note && !ex.note ? `<div class="last-note">📝 Last note: ${esc(last.note)}</div>` : ''}
         ${ex.note || openNotes.has(`${workout.id}:${exIndex}`) ? `
           <textarea class="ex-note" rows="1" placeholder="Note — e.g. seat height 4, felt easy" data-action="edit-note" data-ex="${exIndex}">${esc(ex.note || '')}</textarea>` : ''}
@@ -990,7 +1043,7 @@
             w.name = joinNames([...new Set(picked.map(ex => ex.muscle))]);
             w.exercises = picked.map(ex => ({ ...ex, sets: prefillSets(ex.name, w) }));
             Store.upsertWorkout(w);
-            api.close(); buzz(30); window.scrollTo(0, 0); render();
+            api.close(); buzz(30); window.scrollTo(0, 0); render(); plateauHeadsUp(w);
             return;
           }
           buzz(10);
@@ -1270,7 +1323,7 @@
           best = Math.max(best, s.weight || 0);
           bestE = Math.max(bestE, e1rm(s));
         }
-        if (best > 0) out.push({ date: w.date, value: best, e1rm: bestE });
+        if (best > 0) out.push({ date: w.date, value: best, e1rm: bestE, light: w.exercises.some(ex => ex.name === metric && ex.target === 'light') });
       }
     }
     return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -1406,7 +1459,7 @@
     return summary + lineChartSVG(points, { showE1rm, markPRs: !isBw, goal: isBw ? 0 : getGoals()[progressMetric]?.target })
       + legend
       + (points.length > 1 ? `<p class="muted center chart-hint">Touch and drag the chart to see each point.</p>` : '')
-      + (isBw ? '' : goalStrip(progressMetric));
+      + (isBw ? '' : plateauStrip(progressMetric) + goalStrip(progressMetric));
   }
   function renderChartRegion() {
     const el = document.getElementById('chart-region');
@@ -1545,6 +1598,7 @@
   function goalInfo(name, target, series = metricSeries(name)) {
     const best = Math.max(0, ...series.map(p => p.value));
     const hit = series.find(p => p.value >= target);
+    series = series.filter(p => !p.light); // planned light days aren’t a trend
     const info = { best, target, left: roundW(Math.max(0, target - best)), reached: hit ? hit.date : null, text: '' };
     if (hit) return info;
     const recent = series.slice(-5);
@@ -2091,7 +2145,7 @@
           w.exercises.forEach(ex => { const fresh = prefillSets(ex.name, w); if (fresh[0].reps || fresh[0].weight) ex.sets = fresh; });
           Store.upsertWorkout(w);
         }
-        buzz(30); render(); break;
+        buzz(30); render(); plateauHeadsUp(w); break;
       }
       case 'save-routine': {
         const w = Store.getWorkout(el.dataset.id);
@@ -2198,6 +2252,7 @@
           app.querySelector('.bw-input')?.focus();
           return;
         }
+        settleShakeUps(editable);
         editable.done = true;
         editable.finishedAt = Date.now();
         Store.upsertWorkout(editable);
@@ -2287,6 +2342,7 @@
       case 'open-boss': showBoss(); break;
       case 'open-race': showRace(); break;
       case 'open-journey': showJourney(); break;
+      case 'plateau-later': postponePlateau(el.dataset.name); break;
       case 'edit-goal': editGoal(el.dataset.name); break;
       case 'progress-gran':
         progressGran = el.dataset.gran;
@@ -2865,6 +2921,8 @@
     beat: ['Beat last time! ▲', 'Stronger than last time! 📈', 'Progress! ▲', 'That’s a step up! 💪'],
     beatAll: ['Beat last time on EVERY set! 🔥', 'Every set better than last time! 🚀'],
     target: ['Target set: {t}. Let’s go! 🎯', '{t} today? You’ve got this! 💪', 'Locked in: {t} 🎯'],
+    light: ['Light and easy today. That’s how you come back stronger 🌱', 'Easy does it! Recovery is training too 🌱'],
+    range: ['New rep range, new challenge! 🔨', 'Let’s surprise those muscles! 🔨'],
     ghost: ['You beat your ghost! 👻💨', 'Bye-bye, ghost! New best workout! 👻', 'Past you can’t keep up! 👻'],
     pr: ['NEW PR! 🏆 Who IS this?!', 'Personal record! I’m so proud 🥹', 'Stronger than ever! 🏆'],
   };
@@ -2901,6 +2959,8 @@
     const trip = Journey.status(liftedKg());
     if (trip.next && trip.pct > 0.5) ideas.push(`${fmtTotal(trip.left)} more and you’ve lifted ${trip.next.name}! ${trip.next.icon}`);
     else if (trip.last) ideas.push(`You’ve lifted ${trip.last.name} so far! ${trip.last.icon}`);
+    const wall = Object.entries(findPlateaus()).sort((a, b) => b[1].sessions - a[1].sessions)[0];
+    if (wall) ideas.push(`${wall[0]} hasn’t moved in ${wall[1].sessions} sessions. I have an idea for next time 🧱🔨`);
     const near = Object.entries(getGoals()).map(([name, g]) => ({ name, ...goalInfo(name, g.target) }))
       .filter(g => !g.reached).sort((a, b) => a.left / a.target - b.left / b.target)[0];
     if (near) ideas.push(`${near.left} ${unitLabel()} to your ${near.name} goal. We’re on it! 🎯`);
@@ -2932,7 +2992,8 @@
       case 'today':
         if (active) {
           add('add-exercise', '.add-ex-btn', 'Add exercises to this workout here ➕');
-          add('target', '.target-chip.rec', 'Tap a target to fill in today’s sets. Beat last time!');
+          add('plateau', '.target.plateau', 'This one’s been stuck for a while. Tap a change to shake it up! 🔨');
+          add('target', '.target:not(.plateau) .target-chip.rec', 'Tap a target to fill in today’s sets. Beat last time!');
           add('tick-set', '[data-action="toggle-set-done"]:not(.on)', 'Tick a set when it’s done — or swipe the row right. I’ll cheer!');
           add('hold-stepper', '[data-action="step"]', 'Hold + or − to change numbers fast.');
           add('live-boss', '.live-row', 'Every set you tick hits the boss. Beat last time for a critical hit! ⚔️');

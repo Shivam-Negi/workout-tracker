@@ -4,6 +4,8 @@
    No DOM and no Store access: app.js passes the finished workouts in.
      Coach.rest(workouts, opts)    → how rested each muscle group is
      Coach.suggest(workouts, opts) → a workout from your own exercises
+     Coach.plateaus(workouts, opts) → lifts that stopped improving
+     Coach.shakeUps(plateau, sets, step) → two ways to get one moving
    opts = { today: 'YYYY-MM-DD', muscleOf(exercise), pick: [muscles] }
 ================================================================== */
 const Coach = (() => {
@@ -97,5 +99,67 @@ const Coach = (() => {
     return { rest: state, muscles, exercises, options: MUSCLES.filter(m => state[m] && has(m)) };
   }
 
-  return { rest, suggest };
+  // ---------------- plateaus ----------------
+  // A session beats the record if its best set is stronger (by estimated
+  // one-rep max, or reps when there's no weight), or if you got more total
+  // reps at the same top weight. So 8·8·7 → 8·8·8 counts as progress.
+  const STUCK_AFTER = 4, LONG_BREAK = 28, CURRENT = 21;
+  function measure(sets) {
+    const list = sets.map(s => ({ reps: Number(s.reps) || 0, weight: Number(s.weight) || 0 })).filter(s => s.reps);
+    if (!list.length) return null;
+    const top = Math.max(...list.map(s => s.weight));
+    const atTop = list.filter(s => s.weight === top);
+    return {
+      top, total: atTop.reduce((n, s) => n + s.reps, 0), reps: Math.max(...atTop.map(s => s.reps)),
+      est: Math.max(...list.map(s => (top ? s.weight * (1 + (Math.min(s.reps, 15) - 1) / 30) : s.reps))),
+    };
+  }
+  // { exercise: { sessions, top, reps, est } } for lifts that haven't moved
+  // in the last four or more sessions. `since` = { exercise: date } makes it
+  // start counting afresh after that day (you changed something, or said
+  // "not now"). Planned light days and long breaks don't count against you.
+  function plateaus(workouts, { today, since = {} }) {
+    const run = {};
+    const byDate = workouts.filter(w => w.date <= today).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt || 0) - (b.createdAt || 0)));
+    for (const w of byDate) for (const ex of w.exercises) {
+      if (ex.target === 'light' || (since[ex.name] && w.date <= since[ex.name])) continue;
+      const m = measure(ex.sets);
+      if (!m) continue;
+      const r = run[ex.name];
+      if (!r || dayDiff(r.last, w.date) > LONG_BREAK) { run[ex.name] = { best: m, sessions: 0, last: w.date }; continue; }
+      const b = r.best, stronger = m.est > b.est * 1.001, more = m.top === b.top && m.total > b.total;
+      if (stronger || more) { r.best = m; r.sessions = 0; } else r.sessions++;
+      r.last = w.date;
+    }
+    return Object.fromEntries(Object.entries(run)
+      .filter(([, r]) => r.sessions >= STUCK_AFTER && dayDiff(r.last, today) <= CURRENT)
+      .map(([name, r]) => [name, { sessions: r.sessions, top: r.best.top, reps: r.best.reps, est: r.best.est }]));
+  }
+
+  // Two ways out, as ready-to-use sets: an easier day (about 15% less), or
+  // a different rep range at a weight that fits it.
+  function shakeUps(p, lastSets, step) {
+    const sets = lastSets.map(s => ({ reps: Number(s.reps) || 0, weight: Number(s.weight) || 0 })).filter(s => s.reps);
+    if (!sets.length) return [];
+    const down = (w) => Math.max(step, Math.floor(w / step + 1e-6) * step);
+    if (!p.top) {
+      const fewer = Math.max(1, Math.round(p.reps * 0.7));
+      return [
+        { kind: 'light', title: 'Easier day', sets: sets.map(s => ({ reps: Math.max(1, Math.round(s.reps * 0.7)), weight: s.weight })) },
+        { kind: 'range', title: 'One more set', sets: [...sets, 0].map(() => ({ reps: fewer, weight: 0 })) },
+      ];
+    }
+    const reps = p.reps >= 10 ? 6 : 12;
+    const fits = down(p.est / (1 + (reps - 1) / 30) * 0.93);
+    const weight = reps === 6 ? Math.max(fits, down(p.top) + step) : Math.min(fits, Math.max(step, down(p.top) - step));
+    return [
+      { kind: 'light', title: 'Lighter day', sets: sets.map(s => {
+        const weight = s.weight ? Math.min(s.weight, down(s.weight * 0.85)) : 0;
+        return { reps: weight === s.weight ? Math.max(1, Math.round(s.reps * 0.7)) : s.reps, weight }; // can't go lighter: fewer reps
+      }) },
+      { kind: 'range', title: reps === 6 ? 'Heavy sixes' : 'Sets of 12', sets: sets.map(() => ({ reps, weight })) },
+    ];
+  }
+
+  return { rest, suggest, plateaus, shakeUps };
 })();

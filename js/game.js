@@ -52,7 +52,8 @@ const Game = (() => {
           damage += crit ? load * CRIT : load;
           if (crit) crits++;
         });
-        if (!now[ex.name]) now[ex.name] = ex.sets.filter(s => !isEmpty(s));
+        // A planned light day isn't the one to beat next time.
+        if (!now[ex.name] && ex.target !== 'light') now[ex.name] = ex.sets.filter(s => !isEmpty(s));
       }
       if (w.done) Object.assign(last, now);
       return { id: w.id, date: w.date, done: !!w.done, volume: Math.round(volume), damage: Math.round(damage), crits };
