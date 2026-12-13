@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- Full-bleed background: required for a 'maskable' icon so no corners show white -->
-  <rect width="512" height="512" fill="#0f1115"/>
-  <!-- Dumbbell kept inside the central "safe zone" (~80%) so masking never clips it -->
-  <g fill="none" stroke="#4f8cff" stroke-width="26" stroke-linecap="round">
-    <!-- bar -->
-    <line x1="176" y1="256" x2="336" y2="256"/>
-    <!-- left plates -->
-    <line x1="150" y1="196" x2="150" y2="316"/>
-    <line x1="188" y1="176" x2="188" y2="336"/>
-    <!-- right plates -->
-    <line x1="362" y1="196" x2="362" y2="316"/>
-    <line x1="324" y1="176" x2="324" y2="336"/>
+  <!-- Rep's face (same shapes as js/buddy.js). The PNGs next to this file are
+       rendered from it: iPhones don't accept an SVG home-screen icon. -->
+  <defs><linearGradient id="bg" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#ffd95a"/><stop offset="1" stop-color="#ffab2e"/></linearGradient></defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g transform="translate(-27.0 45.3) scale(5.1)">
+    <g fill="#3f7dfb"><path d="M76 31 L93 25 L89.500 34 Z"/><path d="M76 34 L90.500 40 L83 43 Z"/></g>
+    <circle cx="50" cy="44" r="29" fill="#ffdcc4"/>
+    <path d="M21 43 Q19 13 50 12 Q81 13 79 43 Q72 31 50 29 Q28 31 21 43 Z" fill="#2b2f3a"/>
+    <path d="M21.200 30 Q50 15 78.800 30 L79 38 Q50 23 21 38 Z" fill="#3f7dfb"/>
+    <path d="M22 37 L28 47 L32 36 L38 45 L43 34.500 L48.500 44 L53 34.500 L59 45 L64 35.500 L69 46 L77 37 Q50 24 22 37 Z" fill="#2b2f3a"/>
+    <g fill="#1e2230"><ellipse cx="40" cy="54" rx="4.600" ry="6"/><ellipse cx="60" cy="54" rx="4.600" ry="6"/></g><g fill="#fff"><circle cx="41.800" cy="51.600" r="1.900"/><circle cx="61.800" cy="51.600" r="1.900"/></g><g fill="#ff8fa3" opacity=".7"><ellipse cx="31.500" cy="61.500" rx="4.600" ry="2.900"/><ellipse cx="68.500" cy="61.500" rx="4.600" ry="2.900"/></g>
+    <path d="M44.500 62 Q50 67.500 55.500 62" fill="none" stroke="#7a2a3a" stroke-width="2.600" stroke-linecap="round"/>
   </g>
 </svg>

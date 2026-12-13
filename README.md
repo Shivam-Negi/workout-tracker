@@ -69,7 +69,7 @@ js/coach.js          what to train next, worked out from your log (no DOM)
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching
-icons/icon.svg       app icon
+icons/               app icon (Rep's face): icon.svg plus PNGs rendered from it
 ```
 
 ## Deploy (GitHub Pages — free, HTTPS)
