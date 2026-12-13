@@ -524,6 +524,14 @@
   // Let a note box grow with its text.
   function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
 
+  // From the first ticked set on, keep racing the same past workout even if
+  // exercises are added or the name changes.
+  function lockGhost(workout) {
+    if (workout.done || workout.ghostId) return;
+    const r = raceState(workout);
+    if (r) workout.ghostId = r.against.id;
+  }
+
   function toggleSetDone(workout, exIndex, setIndex) {
     const ex = workout.exercises[exIndex];
     const set = ex.sets[setIndex];
@@ -531,7 +539,8 @@
     if (set.done) buzz(50); // haptic feedback on completing a set
     const exDone = ex.sets.every(s => s.done);
     const toggled = set.done ? `${exIndex}:${setIndex}` : null;
-    withBattle(() => {
+    lockGhost(workout);
+    const ghostBeaten = withBattle(() => {
       Store.upsertWorkout(workout);
       animateNext({ toggled, finishedEx: exDone ? exIndex : null });
     });
@@ -541,7 +550,8 @@
       const last = lastTimeFor(ex.name, workout, finishedWorkouts());
       const beat = beatsLast(set, last && last.sets[setIndex]);
       const allBeat = exDone && last && ex.sets.every((s, i) => beatsLast(s, last.sets[i]));
-      if (allBeat) Buddy.react('pr', pickOne(BUDDY_LINES.beatAll));
+      if (ghostBeaten) Buddy.react('pr', pickOne(BUDDY_LINES.ghost));
+      else if (allBeat) Buddy.react('pr', pickOne(BUDDY_LINES.beatAll));
       else if (beat) Buddy.react('cheer', pickOne(BUDDY_LINES.beat));
       else if (exDone) Buddy.react('cheer', pickOne(BUDDY_LINES.exerciseDone));
       else Buddy.react('cheer', Math.random() < 0.3 ? pickOne(BUDDY_LINES.cheer) : null);
@@ -648,9 +658,75 @@
       </button>`;
   }
 
+  // ---------- Ghost race ----------
+  // You against the last time you did this workout, set for set.
+  const raceState = (w) => w && Game.race(gameWorkouts(), w, gameOpts());
+  // Little Reps for the track, or emoji when Rep is switched off.
+  const racer = (kind, pct) => `
+    <span class="racer ${kind}" style="--p:${pct.toFixed(1)}">${buddySettings().enabled
+      ? Buddy.figure({ anim: 'run', mood: 'idle' }) : (kind === 'ghost' ? '👻' : '<i>🏃</i>')}</span>`;
+  const raceLead = (r) => {
+    const n = Math.round(r.lead);
+    if (r.you >= r.total) return `Ghost beaten! +${fmtNum(r.you - r.total)} ${unitLabel()}`;
+    return n > 0 ? `+${fmtNum(n)} ${unitLabel()} ahead` : n < 0 ? `${fmtNum(-n)} ${unitLabel()} behind` : r.you ? 'Neck and neck' : 'Ready, set…';
+  };
+  // Track positions. Real gaps are a percent or two, too small to see, so
+  // the distance between the runners is stretched. Who leads, and how far
+  // along you are, stays true.
+  const racePct = (r) => {
+    const gap = clamp(9 + Math.abs(r.lead) / r.total * 250, 9, 24);
+    if (r.you >= r.total) return { you: 100, ghost: 100 - gap, flag: 100 - gap / 2 };
+    const you = 9 + r.you / r.total * 82;
+    return r.lead >= 0 ? { you, ghost: Math.max(0, you - gap), flag: 100 }
+      : { you: Math.min(you, 97 - gap), ghost: Math.min(97, you + gap), flag: 100 };
+  };
+  function raceRow(w) {
+    const r = raceState(w);
+    if (!r) return '';
+    const p = racePct(r);
+    return `
+      <button class="live-row race" data-action="open-race" aria-label="Ghost race details">
+        <span class="live-main">
+          <span class="live-top"><span>👻 ${esc(fmtDate(r.against.date))}</span><b class="lead ${r.lead > 0 || r.you >= r.total ? 'up' : r.lead < 0 ? 'down' : ''}">${raceLead(r)}</b></span>
+          <span class="track"><span class="flag" style="--p:${p.flag.toFixed(1)}">🏁</span>${racer('ghost', p.ghost)}${racer('you', p.you)}</span>
+        </span>
+      </button>`;
+  }
+  function showRace() {
+    const w = Store.getActiveWorkout(), r = raceState(w);
+    if (!r) return;
+    UI.sheet({
+      title: 'Race your ghost',
+      html: `
+        <p class="sheet-msg">Your ghost is you on ${esc(fmtDate(r.against.date))}${r.against.name ? `, doing ${esc(r.against.name)}` : ''}.</p>
+        <div class="recap-stats">
+          <div class="recap-stat"><div class="recap-num">${fmtNum(r.you)}<small class="unit"> ${unitLabel()}</small></div><div class="recap-lbl">you so far</div></div>
+          <div class="recap-stat"><div class="recap-num">${fmtNum(r.ghost)}<small class="unit"> ${unitLabel()}</small></div><div class="recap-lbl">ghost, same sets</div></div>
+        </div>
+        <ul class="how" style="margin-top:16px">
+          <li>Each set you tick moves you forward by reps × weight. The ghost moves by what you lifted on that same set last time.</li>
+          <li>Rest as long as you like. It’s a race on weight, not on time.</li>
+          <li>The finish line is your ghost’s full workout: ${fmtNum(r.total)} ${unitLabel()}.</li>
+        </ul>
+        <div class="sheet-actions"><button class="btn primary" data-close>Back to it</button></div>`,
+      onMount(el, api) { el.querySelector('[data-close]').addEventListener('click', api.close); },
+    });
+  }
+  function recapRace(w) {
+    const r = raceState(w);
+    if (!r || !r.you) return '';
+    const diff = Math.round(r.you - r.total), won = diff > 0;
+    return `
+      <div class="recap-fight">
+        <span class="recap-ghost ${won ? 'beaten' : ''}">👻</span>
+        <div><b>${won ? `You beat your ghost by ${fmtNum(diff)} ${unitLabel()}!` : diff === 0 ? 'Dead heat with your ghost!' : `The ghost won by ${fmtNum(-diff)} ${unitLabel()}`}</b>
+          <span class="muted">${fmtNum(r.you)} vs ${fmtNum(r.total)} ${unitLabel()} on ${esc(fmtDate(r.against.date))}</span></div>
+      </div>`;
+  }
+
   // Stays pinned under the header while you train, so hits are visible
   // from any set.
-  function liveBar() {
+  function liveBar(w = Store.getActiveWorkout()) {
     const b = bossState();
     return `
       <div class="live-bar" id="live-bar">
@@ -661,6 +737,7 @@
             ${bossBar(b)}
           </span>
         </button>
+        ${raceRow(w)}
       </div>`;
   }
   // After typing or stepping a weight: refresh the bar without effects.
@@ -669,13 +746,31 @@
     if (el) el.outerHTML = liveBar();
   }
 
-  // Run a change that ticks sets, then play what it did to the boss.
+  // Run a change that ticks sets, then play what it did: the runners move
+  // and the boss takes the hit. Returns whether you just beat your ghost.
   function withBattle(change) {
+    const raceBefore = raceState(Store.getActiveWorkout());
     const before = bossState();
     change();
     const after = bossState();
-    const dealt = after.damage - before.damage;
+    const raceAfter = raceState(Store.getActiveWorkout());
     const bar = document.getElementById('live-bar');
+    if (bar && raceBefore && raceAfter) {
+      const from = racePct(raceBefore), to = racePct(raceAfter);
+      for (const [sel, key] of [['.racer.you', 'you'], ['.racer.ghost', 'ghost'], ['.flag', 'flag']]) {
+        const el = bar.querySelector(sel);
+        el.style.transition = 'none';
+        el.style.setProperty('--p', from[key]);
+        void el.offsetWidth;
+        el.style.transition = '';
+        el.style.setProperty('--p', to[key]);
+      }
+    }
+    playHit(bar, before, after);
+    return !!(raceBefore && raceAfter && raceBefore.you <= raceBefore.total && raceAfter.you > raceAfter.total);
+  }
+  function playHit(bar, before, after) {
+    const dealt = after.damage - before.damage;
     if (!bar || dealt <= 0 || before.defeated) return;
     const fill = bar.querySelector('.boss-fill');
     const crit = after.crits > before.crits;
@@ -1773,11 +1868,13 @@
         const allDone = ex.sets.length && ex.sets.every(s => s.done);
         ex.sets.forEach(s => s.done = !allDone);
         if (!allDone) buzz(60);
-        withBattle(() => {
+        lockGhost(editable);
+        const ghostBeaten = withBattle(() => {
           Store.upsertWorkout(editable);
           animateNext({ finishedEx: allDone ? null : +el.dataset.ex });
         });
-        if (!allDone) Buddy.react('cheer', pickOne(BUDDY_LINES.exerciseDone));
+        if (ghostBeaten) Buddy.react('pr', pickOne(BUDDY_LINES.ghost));
+        else if (!allDone) Buddy.react('cheer', pickOne(BUDDY_LINES.exerciseDone));
         break;
       }
 
@@ -1879,6 +1976,7 @@
       case 'progress-metric': progressMetric = el.dataset.metric; buzz(15); render(); break;
       case 'open-metric-picker': openMetricPicker(); break;
       case 'open-boss': showBoss(); break;
+      case 'open-race': showRace(); break;
       case 'progress-gran':
         progressGran = el.dataset.gran;
         document.querySelectorAll('.seg-group .seg')
@@ -2117,6 +2215,7 @@
           ${d.stats.map(s => `<div class="recap-stat"><div class="recap-num">${esc(s.value)}</div><div class="recap-lbl">${esc(s.label)}</div></div>`).join('')}
         </div>
         ${recapFight(w)}
+        ${recapRace(w)}
         ${d.beat ? `<div class="recap-beat">▲ ${d.beat} set${d.beat > 1 ? 's' : ''} beat last time</div>` : ''}
         ${d.prs.length ? `
           <div class="recap-section">
@@ -2450,6 +2549,7 @@
     beat: ['Beat last time! ▲', 'Stronger than last time! 📈', 'Progress! ▲', 'That’s a step up! 💪'],
     beatAll: ['Beat last time on EVERY set! 🔥', 'Every set better than last time! 🚀'],
     target: ['Target set: {t}. Let’s go! 🎯', '{t} today? You’ve got this! 💪', 'Locked in: {t} 🎯'],
+    ghost: ['You beat your ghost! 👻💨', 'Bye-bye, ghost! New best workout! 👻', 'Past you can’t keep up! 👻'],
     pr: ['NEW PR! 🏆 Who IS this?!', 'Personal record! I’m so proud 🥹', 'Stronger than ever! 🏆'],
   };
 
@@ -2514,6 +2614,7 @@
           add('tick-set', '[data-action="toggle-set-done"]:not(.on)', 'Tick a set when it’s done — or swipe the row right. I’ll cheer!');
           add('hold-stepper', '[data-action="step"]', 'Hold + or − to change numbers fast.');
           add('live-boss', '.live-row', 'Every set you tick hits the boss. Beat last time for a critical hit! ⚔️');
+          add('race', '.live-row.race', 'That ghost is you, last time. Lift more on each set to pull ahead! 👻');
           add('finish', '[data-action="finish-workout"]', 'Done? Tap Finish to see your recap 🎉');
           add('notes', '[data-action="toggle-note"]', 'Add a note to any exercise — seat height, how it felt…');
         } else {

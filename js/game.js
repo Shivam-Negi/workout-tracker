@@ -1,5 +1,6 @@
 /* ==================================================================
-   game.js — the playful layer on top of your log: the weekly boss.
+   game.js — the playful layer on top of your log: the weekly boss and
+   the race against your ghost (the last time you did this workout).
 
    Results aren't stored. They're worked out from the workouts you
    already have, so they survive backups, edits and undo, and a
@@ -9,6 +10,7 @@
      Game.ledger(workouts, opts) → what each workout was worth
      Game.boss(workouts, opts)   → this week's fight + your collection
      Game.fight(workouts, id, opts) → one workout's part in its fight
+     Game.race(workouts, w, opts) → you against last time, set for set
      Game.bossSVG(id, { ko })    → the drawing
    opts = { now, goal, unit: 'kg'|'lb', beats(set, prev), weekKey(date),
             since: first week that counts for the collection }
@@ -127,6 +129,45 @@ const Game = (() => {
     return null;
   }
 
+  // ---------------- the ghost race ----------------
+  // Who to race: the last time you did this routine, else a workout with
+  // the same name, else the latest one sharing at least half of today's
+  // exercises. Once you've ticked a set, app.js locks it in as w.ghostId.
+  function pickGhost(workouts, w) {
+    const names = [...new Set(w.exercises.map(ex => ex.name))];
+    if (!names.length) return null;
+    const past = workouts
+      .filter(x => x.done && x.id !== w.id && inOrder(x, w) < 0 && x.exercises.some(ex => ex.sets.some(s => !isEmpty(s))))
+      .sort(inOrder).reverse();
+    const title = (x) => (x.name || '').trim().toLowerCase();
+    return past.find(x => x.id === w.ghostId)
+      || (w.routineId && past.find(x => x.routineId === w.routineId))
+      || (title(w) && past.find(x => title(x) === title(w)))
+      || past.find(x => names.filter(n => x.exercises.some(ex => ex.name === n)).length >= names.length / 2)
+      || null;
+  }
+  // you = what you've lifted; ghost = the same sets last time; total = the
+  // ghost's whole workout (the finish line). Both use today's body weight,
+  // so a pull-up is worth the same on either side.
+  function race(workouts, w, { unit }) {
+    const g = pickGhost(workouts, w);
+    if (!g) return null;
+    const bw = Number(w.bodyweight) || Number(g.bodyweight) || fallbackBw(unit);
+    const load = (s) => (s && !isEmpty(s) ? setLoad(s, bw) : 0);
+    const total = g.exercises.reduce((n, ex) => n + ex.sets.reduce((m, s) => m + load(s), 0), 0);
+    if (!total) return null;
+    let you = 0, ghost = 0;
+    for (const ex of w.exercises) {
+      const same = g.exercises.find(x => x.name === ex.name);
+      ex.sets.forEach((s, i) => {
+        if (isEmpty(s) || (!w.done && !s.done)) return;
+        you += load(s);
+        ghost += load(same && same.sets[i]);
+      });
+    }
+    return { against: { id: g.id, date: g.date, name: (g.name || '').trim() }, you, ghost, total, lead: you - ghost };
+  }
+
   // ---------------- the monsters ----------------
   // Original drawings, viewBox 0 0 120 110. Each has open eyes (.m-eyes)
   // and knocked-out eyes (.m-ko); CSS shows one or the other.
@@ -208,5 +249,5 @@ const Game = (() => {
     return `<svg class="boss-svg ${ko ? 'ko' : ''} ${cls}" viewBox="0 0 120 110" aria-hidden="true"><g class="m-all">${b.art}</g></svg>`;
   };
 
-  return { ledger, boss, fight, bossSVG, BOSSES, KG_PER_LB };
+  return { ledger, boss, fight, race, bossSVG, BOSSES, KG_PER_LB };
 })();

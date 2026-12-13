@@ -15,6 +15,8 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
 - Weekly boss fight: a monster whose health is your average training week.
   Every ticked set does damage, beating last time is a critical hit, and
   beaten bosses join a collection (missing a week costs nothing)
+- Race your ghost: a live track against the last time you did the same
+  workout, compared set for set on weight lifted (never on time)
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
@@ -53,7 +55,7 @@ js/ui.js             bottom sheets, confirm/alert sheets, toasts
 js/bodymap.js        front/back body outline for the muscle heatmap
 js/shareimage.js     draws the recap PNG and opens the share sheet
 js/buddy.js          Rep the chibi buddy: SVG drawing, animation, speech
-js/game.js           the weekly boss: damage maths and monster drawings (no DOM)
+js/game.js           weekly boss and ghost race: the maths and drawings (no DOM)
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching
