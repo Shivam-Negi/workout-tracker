@@ -535,6 +535,7 @@
   function toggleSetDone(workout, exIndex, setIndex) {
     const ex = workout.exercises[exIndex];
     const set = ex.sets[setIndex];
+    const goalsBefore = goalsHit(workout).length;
     set.done = !set.done;
     if (set.done) buzz(50); // haptic feedback on completing a set
     const exDone = ex.sets.every(s => s.done);
@@ -550,6 +551,7 @@
       const last = lastTimeFor(ex.name, workout, finishedWorkouts());
       const beat = beatsLast(set, last && last.sets[setIndex]);
       const allBeat = exDone && last && ex.sets.every((s, i) => beatsLast(s, last.sets[i]));
+      if (cheerGoal(workout, goalsBefore)) return;
       if (ghostBeaten) Buddy.react('pr', pickOne(BUDDY_LINES.ghost));
       else if (allBeat) Buddy.react('pr', pickOne(BUDDY_LINES.beatAll));
       else if (beat) Buddy.react('cheer', pickOne(BUDDY_LINES.beat));
@@ -1221,12 +1223,12 @@
   // Geometry of the last chart drawn, for the touch scrubber.
   let chartGeo = null;
 
-  function lineChartSVG(points, { showE1rm = false, markPRs = false } = {}) {
+  function lineChartSVG(points, { showE1rm = false, markPRs = false, goal = 0 } = {}) {
     chartGeo = null;
     if (!points.length) return `<div class="empty" style="padding:30px 10px"><p class="muted">Not enough data yet — log a few more.</p></div>`;
     const W = 320, H = 180, padL = 34, padR = 12, padT = 14, padB = 26;
     const plotW = W - padL - padR, plotH = H - padT - padB;
-    const values = points.map(p => p.value).concat(showE1rm ? points.map(p => p.e1rm).filter(Boolean) : []);
+    const values = points.map(p => p.value).concat(showE1rm ? points.map(p => p.e1rm).filter(Boolean) : [], goal || []);
     let min = Math.min(...values), max = Math.max(...values);
     if (min === max) { min -= 1; max += 1; } // flat line → give it vertical room
     const range = max - min;
@@ -1247,6 +1249,9 @@
     const ePts = points.map((p, i) => p.e1rm ? `${X(i).toFixed(1)},${Y(p.e1rm).toFixed(1)}` : null).filter(Boolean);
     const eLine = showE1rm && ePts.length > 1 ? `<polyline points="${ePts.join(' ')}" class="chart-line-e1rm"/>` : '';
 
+    const goalLine = goal ? `<line x1="${padL}" y1="${Y(goal).toFixed(1)}" x2="${W - padR}" y2="${Y(goal).toFixed(1)}" class="chart-goal"/>
+      <text x="${padL + 3}" y="${(Y(goal) - 4).toFixed(1)}" class="chart-goal-label">Goal ${goal}</text>` : '';
+
     // A point is a PR when it beats every earlier point.
     let runMax = -Infinity;
     const isPR = points.map((p, i) => { const pr = i > 0 && p.value > runMax; runMax = Math.max(runMax, p.value); return pr; });
@@ -1263,7 +1268,7 @@
 
     chartGeo = { W, points, xs: points.map((p, i) => X(i)), ys: points.map(p => Y(p.value)), isPR, showE1rm };
     return `<div class="chart-wrap">
-        <svg viewBox="0 0 ${W} ${H}" class="chart" preserveAspectRatio="xMidYMid meet">${grid}${area}${eLine}${line}${dots}${xlabels}${scrub}</svg>
+        <svg viewBox="0 0 ${W} ${H}" class="chart" preserveAspectRatio="xMidYMid meet">${grid}${goalLine}${area}${eLine}${line}${dots}${xlabels}${scrub}</svg>
         <div class="chart-tip" hidden></div>
       </div>`;
   }
@@ -1317,8 +1322,10 @@
         <span><i class="lg-pr"></i>PR</span>
         <button class="chip small ${showE1rm ? 'sel' : ''}" data-action="toggle-e1rm">Est. 1RM</button>
       </div>` : '';
-    return summary + lineChartSVG(points, { showE1rm, markPRs: !isBw }) + legend
-      + (points.length > 1 ? `<p class="muted center chart-hint">Touch and drag the chart to see each point.</p>` : '');
+    return summary + lineChartSVG(points, { showE1rm, markPRs: !isBw, goal: isBw ? 0 : getGoals()[progressMetric]?.target })
+      + legend
+      + (points.length > 1 ? `<p class="muted center chart-hint">Touch and drag the chart to see each point.</p>` : '')
+      + (isBw ? '' : goalStrip(progressMetric));
   }
   function renderChartRegion() {
     const el = document.getElementById('chart-region');
@@ -1434,6 +1441,156 @@
     });
   }
 
+  // ==================================================================
+  //  STRENGTH GOALS — settings.goals = { exercise: { target, start, since } }
+  //  Whether a goal is reached comes from the log, so edits and undo
+  //  stay correct.
+  // ==================================================================
+  const getGoals = () => Store.getSettings().goals || {};
+  const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5);
+
+  // Straight-line fit through the last ten weeks of sessions: how much
+  // the best weight moves per day. Needs four sessions over two weeks.
+  function recentPace(series) {
+    if (!series.length) return null;
+    const last = series[series.length - 1].date;
+    const pts = series.map(p => ({ x: -daysBetween(p.date, last), y: p.value })).filter(p => p.x >= -70);
+    if (pts.length < 4 || pts[pts.length - 1].x - pts[0].x < 14) return null;
+    const mx = pts.reduce((n, p) => n + p.x, 0) / pts.length, my = pts.reduce((n, p) => n + p.y, 0) / pts.length;
+    const sxx = pts.reduce((n, p) => n + (p.x - mx) ** 2, 0);
+    return sxx ? pts.reduce((n, p) => n + (p.x - mx) * (p.y - my), 0) / sxx : null;
+  }
+
+  function goalInfo(name, target, series = metricSeries(name)) {
+    const best = Math.max(0, ...series.map(p => p.value));
+    const hit = series.find(p => p.value >= target);
+    const info = { best, target, left: roundW(Math.max(0, target - best)), reached: hit ? hit.date : null, text: '' };
+    if (hit) return info;
+    const recent = series.slice(-5);
+    const est = Math.max(0, ...recent.map(p => p.e1rm || 0));
+    const pace = recentPace(series);
+    if (pace == null) {
+      info.text = 'An estimated date shows up after four sessions spread over at least two weeks.';
+    } else if (pace * 7 < 0.05) {
+      info.text = 'No upward trend lately, so there’s no date yet. A rep or a small plate more gets it moving.';
+    } else {
+      const days = Math.ceil((target - recent[recent.length - 1].value) / pace);
+      const perWeek = `+${Math.round(pace * 70) / 10} ${unitLabel()} a week`;
+      if (days > 365) info.text = `More than a year away at your recent pace (${perWeek}).`;
+      else {
+        const when = new Date(); when.setDate(when.getDate() + days);
+        info.when = when;
+        info.text = `Around ${when.toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(when.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })} at your recent pace (${perWeek}).`;
+      }
+    }
+    // Sets of eight can hide a much bigger single.
+    if (est >= target) info.text += ` Your recent sets already suggest a one-rep max of about ${fmtNum(est)} ${unitLabel()}, so you could try it sooner, with a good warm-up and a spotter.`;
+    return info;
+  }
+  // From where you were when you set the goal, to the target.
+  const goalPct = (g, best) => clamp((best - g.start) / (g.target - g.start || 1) * 100, 0, 100);
+  const goalBar = (g, best) => `<span class="goal-bar"><i style="width:${Math.max(3, goalPct(g, best)).toFixed(0)}%"></i></span>`;
+
+  // Under the chart of the exercise you're looking at.
+  function goalStrip(name) {
+    const g = getGoals()[name];
+    if (!g) return `<button class="btn ghost block goal-set" data-action="edit-goal" data-name="${esc(name)}">🎯 Set a goal for ${esc(name)}</button>`;
+    const i = goalInfo(name, g.target);
+    return `
+      <button class="goal-strip ${i.reached ? 'reached' : ''}" data-action="edit-goal" data-name="${esc(name)}">
+        <span class="row spread"><b>${i.reached ? '🎉 Goal reached' : '🎯 Goal'}: ${g.target} ${unitLabel()}</b><span class="muted">${i.reached ? esc(shortDate(i.reached)) : `${i.left} ${unitLabel()} to go`}</span></span>
+        ${goalBar(g, i.best)}
+        <span class="goal-text">${i.reached ? 'Tap to set your next one.' : esc(i.text)}</span>
+      </button>`;
+  }
+
+  // All goals at a glance, when there's one besides the chart you're on.
+  function goalsCard() {
+    const goals = getGoals(), names = Object.keys(goals);
+    if (!names.some(n => n !== progressMetric)) return '';
+    return `
+      <div class="card">
+        <h2>Your goals</h2>
+        ${names.map(n => {
+          const i = goalInfo(n, goals[n].target);
+          return `<button class="goal-row" data-action="progress-metric" data-metric="${esc(n)}" data-top="1">
+            <span class="row spread"><b>${esc(n)}</b><span class="muted">${i.reached ? '🎉 reached' : `${i.best} / ${goals[n].target} ${unitLabel()}`}</span></span>
+            ${goalBar(goals[n], i.best)}</button>`;
+        }).join('')}
+      </div>`;
+  }
+
+  // Party time when the set you just ticked reaches a goal.
+  function cheerGoal(workout, before) {
+    const hits = goalsHit(workout);
+    if (workout.done || hits.length <= before) return false;
+    const g = hits[hits.length - 1];
+    buzz([0, 60, 40, 60, 40, 160]); confetti();
+    Buddy.react('pr', `GOAL! ${g.target} ${unitLabel()} on ${g.name}! 🎯🏆`);
+    return true;
+  }
+
+  function editGoal(name) {
+    const goals = getGoals(), g = goals[name], series = metricSeries(name);
+    const best = Math.max(0, ...series.map(p => p.value));
+    const done = g && best >= g.target;
+    const round = best < (unitLabel() === 'lb' ? 60 : 30) ? 5 : 10;
+    const first = Math.floor(best / round) * round + round;
+    const ideas = [first, first + round, first + round * 2];
+    UI.sheet({
+      title: `Goal for ${esc(name)}`,
+      html: `
+        <p class="sheet-msg" style="margin-bottom:14px">Your best so far is ${best} ${unitLabel()}.</p>
+        <div class="goal-input">
+          <button class="btn" data-d="-1" aria-label="Less">−</button>
+          <label><input type="number" inputmode="decimal" step="any" min="0" aria-label="Target weight" value="${g && !done ? g.target : ideas[0]}"><span>${unitLabel()}</span></label>
+          <button class="btn" data-d="1" aria-label="More">+</button>
+        </div>
+        <div class="chips goal-ideas">${ideas.map(v => `<button class="chip" data-v="${v}">${v} ${unitLabel()}</button>`).join('')}</div>
+        <p class="goal-note" aria-live="polite"></p>
+        <button class="btn primary block" data-save>${g && !done ? 'Update goal' : 'Set goal'}</button>
+        ${g ? '<button class="btn ghost block" style="margin-top:10px" data-remove>Remove goal</button>' : ''}`,
+      onMount(el, api) {
+        const input = el.querySelector('input'), note = el.querySelector('.goal-note'), save = el.querySelector('[data-save]');
+        const value = () => roundW(parseFloat(input.value) || 0);
+        const refresh = () => {
+          const v = value();
+          save.disabled = !(v > best);
+          note.textContent = !v ? 'Pick a weight to aim for.' : v <= best ? 'You’ve already lifted that. Aim a bit higher!' : goalInfo(name, v, series).text;
+          el.querySelectorAll('[data-v]').forEach(c => c.classList.toggle('sel', +c.dataset.v === v));
+        };
+        input.addEventListener('input', refresh);
+        el.addEventListener('click', (e) => {
+          const b = e.target.closest('button');
+          if (!b) return;
+          if (b.dataset.d) { input.value = roundW(Math.max(0, value() + b.dataset.d * weightStep())); buzz(8); refresh(); }
+          else if (b.dataset.v) { input.value = b.dataset.v; buzz(8); refresh(); }
+          else if (b.hasAttribute('data-save')) {
+            Store.setSetting('goals', { ...getGoals(), [name]: { target: value(), start: best, since: ymdLocal(new Date()) } });
+            api.close(); render(); buzz(20);
+            Buddy.react('cheer', `${value()} ${unitLabel()}! We’re going to get there 🎯`);
+          } else if (b.hasAttribute('data-remove')) {
+            const before = getGoals(), { [name]: gone, ...rest } = before;
+            Store.setSetting('goals', rest);
+            api.close(); render();
+            UI.toast('Goal removed', { action: 'Undo', onAction: () => { Store.setSetting('goals', { ...getGoals(), [name]: gone }); render(); } });
+          }
+        });
+        refresh();
+      },
+    });
+  }
+
+  // Goals this workout reaches for the first time. While it's still going,
+  // only ticked sets count.
+  function goalsHit(w) {
+    return Object.entries(getGoals()).filter(([name, g]) => {
+      const top = Math.max(0, ...w.exercises.filter(ex => ex.name === name)
+        .flatMap(ex => ex.sets.filter(s => w.done || s.done).map(s => Number(s.weight) || 0)));
+      return top >= g.target && !finishedWorkouts().some(x => x.id !== w.id && x.exercises.some(ex => ex.name === name && ex.sets.some(s => s.weight >= g.target)));
+    }).map(([name, g]) => ({ name, target: g.target }));
+  }
+
   function progressView() {
     const done = finishedWorkouts();
     if (!done.length) {
@@ -1477,6 +1634,7 @@
         <div class="seg-group">${grans}</div>
         <div id="chart-region">${chartRegionHTML()}</div>
       </div>
+      ${goalsCard()}
       ${journeyCard()}
       ${trophiesCard()}`;
   }
@@ -1924,6 +2082,7 @@
         // Toggle the whole exercise: mark all its sets done, or clear them.
         const ex = editable.exercises[+el.dataset.ex];
         const allDone = ex.sets.length && ex.sets.every(s => s.done);
+        const goalsBefore = goalsHit(editable).length;
         ex.sets.forEach(s => s.done = !allDone);
         if (!allDone) buzz(60);
         lockGhost(editable);
@@ -1931,6 +2090,7 @@
           Store.upsertWorkout(editable);
           animateNext({ finishedEx: allDone ? null : +el.dataset.ex });
         });
+        if (cheerGoal(editable, goalsBefore)) break;
         if (ghostBeaten) Buddy.react('pr', pickOne(BUDDY_LINES.ghost));
         else if (!allDone) Buddy.react('cheer', pickOne(BUDDY_LINES.exerciseDone));
         break;
@@ -2031,11 +2191,14 @@
       // ---- Progress ----
       // These update in place (toggle classes + rebuild only the chart region),
       // so the horizontal chip rows never rebuild and keep their scroll position.
-      case 'progress-metric': progressMetric = el.dataset.metric; buzz(15); render(); break;
+      case 'progress-metric': progressMetric = el.dataset.metric; buzz(15); render();
+        if (el.dataset.top) window.scrollTo({ top: 0, behavior: 'smooth' });
+        break;
       case 'open-metric-picker': openMetricPicker(); break;
       case 'open-boss': showBoss(); break;
       case 'open-race': showRace(); break;
       case 'open-journey': showJourney(); break;
+      case 'edit-goal': editGoal(el.dataset.name); break;
       case 'progress-gran':
         progressGran = el.dataset.gran;
         document.querySelectorAll('.seg-group .seg')
@@ -2251,13 +2414,13 @@
     const d = recapData(w);
     const unlocked = fresh ? takeNewAchievements() : [];
     const maxCount = Math.max(1, ...d.muscles.map(m => m.count));
-    const stops = fresh ? newStops(w) : [];
+    const stops = fresh ? newStops(w) : [], goalWins = goalsHit(w);
     if (fresh) {
       // Un-ticked sets count once you finish, so this can be the final blow.
       const b = bossState();
       const won = b.defeated && Store.getSettings().bossCelebrated !== b.key;
       if (won) Store.setSetting('bossCelebrated', b.key);
-      if (d.prs.length || unlocked.length || won || stops.length) { buzz([0, 80, 40, 80, 40, 140]); beep(); confetti(); }
+      if (d.prs.length || unlocked.length || won || stops.length || goalWins.length) { buzz([0, 80, 40, 80, 40, 140]); beep(); confetti(); }
       else buzz([0, 60, 40, 60]);
     }
     UI.sheet({
@@ -2276,6 +2439,8 @@
         </div>
         ${recapFight(w)}
         ${recapRace(w)}
+        ${goalWins.map(g => `<div class="recap-fight goal-win"><span class="recap-ghost beaten">🎯</span>
+          <div><b>Goal reached: ${esc(g.name)} ${g.target} ${unitLabel()}!</b><span class="muted">You set it, you lifted it.</span></div></div>`).join('')}
         ${stops.map(s => `<div class="recap-fight"><span class="recap-ghost beaten">${s.icon}</span>
           <div><b>You’ve now lifted ${s.name}!</b><span class="muted">${fmtTotal(liftedKg())} in total · lifting journey</span></div></div>`).join('')}
         ${d.beat ? `<div class="recap-beat">▲ ${d.beat} set${d.beat > 1 ? 's' : ''} beat last time</div>` : ''}
@@ -2647,6 +2812,9 @@
     const trip = Journey.status(liftedKg());
     if (trip.next && trip.pct > 0.5) ideas.push(`${fmtTotal(trip.left)} more and you’ve lifted ${trip.next.name}! ${trip.next.icon}`);
     else if (trip.last) ideas.push(`You’ve lifted ${trip.last.name} so far! ${trip.last.icon}`);
+    const near = Object.entries(getGoals()).map(([name, g]) => ({ name, ...goalInfo(name, g.target) }))
+      .filter(g => !g.reached).sort((a, b) => a.left / a.target - b.left / b.target)[0];
+    if (near) ideas.push(`${near.left} ${unitLabel()} to your ${near.name} goal. We’re on it! 🎯`);
     if (goal && week >= goal) ideas.push('Weekly goal: smashed! Bonus round? 😎');
     else if (goal && goal - week === 1) ideas.push('Just ONE more workout to hit your weekly goal!');
     else if (week === 0) ideas.push('New week, clean slate. Let’s go!');
@@ -2701,6 +2869,7 @@
         add('add-past', '[data-action="add-on-day"]', 'Forgot to log? Add a workout for any day here.');
         break;
       case 'progress':
+        add('goal', '.goal-set', 'Pick a weight to aim for and I’ll guess when we get there 🎯');
         add('granularity', '[data-action="progress-gran"]:not(.on)', 'Switch to Week or Month to see the bigger picture.');
         add('metric-picker', '.metric-picker', 'Tap here to chart any exercise — search it or filter by muscle.');
         add('quick-metric', '.quick-metric:not(.sel)', 'Your recent exercises — one tap to switch the chart.');

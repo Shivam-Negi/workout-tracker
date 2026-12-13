@@ -251,6 +251,9 @@ const Store = (() => {
     const routines = getRoutines();
     routines.forEach(r => fixSets(r.exercises));
     setRoutines(routines);
+    const goals = getSettings().goals;
+    if (goals) setSetting('goals', Object.fromEntries(Object.entries(goals)
+      .map(([name, g]) => [name, { ...g, target: conv(g.target), start: conv(g.start) }])));
   }
 
   // ---- Settings ----

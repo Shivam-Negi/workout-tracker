@@ -947,3 +947,28 @@ html[data-theme="light"] .racer.ghost .buddy-figure { filter: grayscale(1) brigh
 .jhere { position: absolute; width: 54px; height: 65px; transform: translate(-50%, -94%); pointer-events: none; filter: drop-shadow(0 3px 5px rgba(0,0,0,.45)); z-index: 2; }
 .jhere .buddy-figure { width: 100%; height: 100%; }
 .jpin { display: block; text-align: center; font-size: 40px; line-height: 65px; }
+
+/* ------------------------------------------------------------------
+   Strength goals
+------------------------------------------------------------------ */
+.chart-goal { stroke: var(--good); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart-goal-label { fill: var(--good); font-size: 9.5px; font-weight: 700; }
+.goal-set { margin-top: 14px; }
+.goal-strip, .goal-row { width: 100%; display: block; text-align: left; font: inherit; font-size: 14px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; cursor: pointer; }
+.goal-strip { margin-top: 14px; }
+.goal-strip.reached { border-color: color-mix(in srgb, var(--good) 55%, var(--border)); }
+.goal-row + .goal-row { margin-top: 8px; }
+.goal-strip .muted, .goal-row .muted { font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.goal-bar { display: block; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; margin-top: 8px; }
+.goal-bar i { display: block; height: 100%; border-radius: 4px; background: var(--good); }
+.goal-text { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.4; color: var(--text-dim); }
+.goal-input { display: flex; align-items: stretch; gap: 10px; }
+.goal-input .btn { width: 60px; flex: none; font-size: 24px; padding: 0; }
+.goal-input label { flex: 1; display: flex; align-items: baseline; justify-content: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 8px; color: var(--text-dim); }
+.goal-input input { width: 104px; border: 0; background: none; text-align: right; font-size: 32px; font-weight: 800; padding: 0; color: var(--text); }
+.goal-input input:focus { outline: none; }
+.goal-input label:focus-within { border-color: var(--accent); }
+.goal-ideas { justify-content: center; margin: 12px 0 0; }
+.goal-note { min-height: 58px; margin: 12px 4px 10px; text-align: center; font-size: 13.5px; line-height: 1.4; color: var(--text-dim); }
+.sheet button:disabled { opacity: .45; }
+.recap-fight.goal-win { background: color-mix(in srgb, var(--good) 18%, var(--surface-2)); }

@@ -19,6 +19,8 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   workout, compared set for set on weight lifted (never on time)
 - Lifting journey: your all-time total climbs an illustrated map, from a
   grand piano to the Eiffel Tower
+- Strength goals: pick a target per exercise; the chart shows a goal line
+  and an estimated date from your recent trend
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
