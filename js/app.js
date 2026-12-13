@@ -528,10 +528,13 @@
     const ex = workout.exercises[exIndex];
     const set = ex.sets[setIndex];
     set.done = !set.done;
-    Store.upsertWorkout(workout);
     if (set.done) buzz(50); // haptic feedback on completing a set
     const exDone = ex.sets.every(s => s.done);
-    animateNext({ toggled: set.done ? `${exIndex}:${setIndex}` : null, finishedEx: exDone ? exIndex : null });
+    const toggled = set.done ? `${exIndex}:${setIndex}` : null;
+    withBattle(() => {
+      Store.upsertWorkout(workout);
+      animateNext({ toggled, finishedEx: exDone ? exIndex : null });
+    });
     if (set.done) {
       // Always a fist pump; words only now and then so it doesn't nag —
       // except when you beat last time, which always gets a shout-out.
@@ -581,6 +584,7 @@
     input.value = next;
     Store.upsertWorkout(w);
     refreshBeat(btn.closest('.set-row'), set);
+    if (set.done) refreshLiveBar();
     buzz(8);
   }
 
@@ -610,6 +614,159 @@
   }
 
   // ==================================================================
+  //  WEEKLY BOSS — js/game.js does the maths and the drawings; this is
+  //  the card on Today, the live battle bar, hits and the victory sheet.
+  // ==================================================================
+  const gameOpts = () => ({
+    now: new Date(), goal: Store.getSettings().weeklyGoal, unit: unitLabel(), beats: beatsLast, weekKey,
+    since: Store.getSettings().bossSince || weekKey(new Date()),
+  });
+  // Workouts planned for a future date don't count until that day.
+  function gameWorkouts() {
+    const today = ymdLocal(new Date());
+    return Store.getWorkouts().filter(w => w.date <= today);
+  }
+  const bossState = () => Game.boss(gameWorkouts(), gameOpts());
+  const fmtNum = (n) => Math.round(n).toLocaleString();
+  const bossPct = (b) => (b.left / b.hp * 100).toFixed(1);
+  const bossDays = (b) => b.daysLeft === 0 ? 'last day!' : `${b.daysLeft + 1} days left`;
+  const bossBar = (b) => `
+    <div class="boss-bar ${b.left / b.hp < 0.3 ? 'low' : ''}" role="progressbar" aria-label="${esc(b.boss.name)} health" aria-valuemin="0" aria-valuemax="${b.hp}" aria-valuenow="${b.left}">
+      <i class="boss-fill" style="width:${bossPct(b)}%"></i></div>`;
+
+  function bossCard() {
+    const b = bossState();
+    return `
+      <button class="card boss-card ${b.defeated ? 'beaten' : ''}" data-action="open-boss">
+        ${Game.bossSVG(b.boss.id, { ko: b.defeated })}
+        <span class="boss-info">
+          <span class="boss-kicker">${b.defeated ? 'Boss defeated!' : `This week’s boss · ${bossDays(b)}`}</span>
+          <span class="boss-name">${esc(b.boss.name)}</span>
+          ${bossBar(b)}
+          <span class="boss-sub">${b.defeated ? 'Next boss arrives Monday' : `${fmtNum(b.left)} of ${fmtNum(b.hp)} health left`}</span>
+        </span>
+      </button>`;
+  }
+
+  // Stays pinned under the header while you train, so hits are visible
+  // from any set.
+  function liveBar() {
+    const b = bossState();
+    return `
+      <div class="live-bar" id="live-bar">
+        <button class="live-row" data-action="open-boss" aria-label="Boss fight details">
+          <span class="live-face">${Game.bossSVG(b.boss.id, { ko: b.defeated })}</span>
+          <span class="live-main">
+            <span class="live-top"><b>${esc(b.boss.name)}</b><span class="live-num">${b.defeated ? 'Defeated ✓' : `${fmtNum(b.left)} left`}</span></span>
+            ${bossBar(b)}
+          </span>
+        </button>
+      </div>`;
+  }
+  // After typing or stepping a weight: refresh the bar without effects.
+  function refreshLiveBar() {
+    const el = document.getElementById('live-bar');
+    if (el) el.outerHTML = liveBar();
+  }
+
+  // Run a change that ticks sets, then play what it did to the boss.
+  function withBattle(change) {
+    const before = bossState();
+    change();
+    const after = bossState();
+    const dealt = after.damage - before.damage;
+    const bar = document.getElementById('live-bar');
+    if (!bar || dealt <= 0 || before.defeated) return;
+    const fill = bar.querySelector('.boss-fill');
+    const crit = after.crits > before.crits;
+    fill.style.transition = 'none';
+    fill.style.width = bossPct(before) + '%';
+    void fill.offsetWidth;
+    fill.style.transition = '';
+    fill.style.width = bossPct(after) + '%';
+    const face = bar.querySelector('.live-face');
+    face.classList.add('hit');
+    const pop = document.createElement('span');
+    pop.className = `dmg ${crit ? 'crit' : ''}`;
+    pop.textContent = `${crit ? 'CRIT ' : ''}−${fmtNum(dealt)}`;
+    face.parentElement.appendChild(pop);
+    setTimeout(() => { pop.remove(); face.classList.remove('hit'); }, 1300);
+    if (after.defeated && Store.getSettings().bossCelebrated !== after.key) {
+      Store.setSetting('bossCelebrated', after.key);
+      setTimeout(() => showBossVictory(after), 900);
+    }
+  }
+
+  function showBossVictory(b) {
+    buzz([0, 80, 40, 80, 40, 200]); beep(); confetti();
+    const times = b.collection[b.boss.id] || 1;
+    UI.sheet({
+      html: `
+        <div class="center boss-victory">
+          ${Game.bossSVG(b.boss.id, { ko: true })}
+          <div class="recap-kicker">Boss defeated</div>
+          <h2 style="margin:4px 0 6px">${esc(b.boss.name)} is down!</h2>
+          <p class="muted" style="margin:0 0 4px">You dealt ${fmtNum(b.damage)} damage this week${b.crits ? `, with ${b.crits} critical hit${b.crits > 1 ? 's' : ''}` : ''}.</p>
+          <p class="muted" style="margin:0 0 16px">${times > 1 ? `That’s win number ${times} against this one.` : 'It’s now in your collection.'}</p>
+          <button class="btn primary block" data-close>Keep going</button>
+        </div>`,
+      onMount(el, api) { el.querySelector('[data-close]').addEventListener('click', api.close); },
+    });
+  }
+
+  function showBoss() {
+    const b = bossState();
+    const found = Game.BOSSES.filter(x => b.collection[x.id]).length;
+    UI.sheet({
+      className: 'boss-sheet',
+      html: `
+        <div class="center boss-hero">
+          ${Game.bossSVG(b.boss.id, { ko: b.defeated })}
+          <h2 style="margin:6px 0 2px">${esc(b.boss.name)}</h2>
+          <p class="muted" style="margin:0 0 14px">${esc(b.boss.line)}</p>
+        </div>
+        ${bossBar(b)}
+        <div class="row spread boss-line"><span>${b.defeated ? 'Defeated!' : `${fmtNum(b.left)} of ${fmtNum(b.hp)} left`}</span><span class="muted">${b.defeated ? 'Next boss Monday' : bossDays(b)}</span></div>
+        <div class="recap-stats" style="margin-top:14px">
+          <div class="recap-stat"><div class="recap-num">${fmtNum(b.damage)}</div><div class="recap-lbl">damage this week</div></div>
+          <div class="recap-stat"><div class="recap-num">${b.crits}</div><div class="recap-lbl">critical hits</div></div>
+        </div>
+        <div class="recap-section">
+          <div class="recap-sub">How it works</div>
+          <ul class="how">
+            <li>Every set you tick does damage: reps × weight. Sets without a weight count half your body weight per rep.</li>
+            <li>Beating last time’s set is a critical hit: 1.5× damage.</li>
+            <li>Its health is your average training week, so a normal week with a few critical hits wins.</li>
+            <li>Not beaten by Sunday night? It just walks off. You never lose anything.</li>
+          </ul>
+        </div>
+        <div class="recap-section">
+          <div class="recap-sub">Collection · ${found} of ${Game.BOSSES.length}</div>
+          <div class="boss-grid">
+            ${Game.BOSSES.map(x => {
+              const n = b.collection[x.id] || 0;
+              return `<div class="boss-cell ${n ? '' : 'locked'}">${Game.bossSVG(x.id)}<span>${n ? esc(x.name) : '???'}</span>${n > 1 ? `<em>×${n}</em>` : ''}</div>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="sheet-actions"><button class="btn primary" data-close>Close</button></div>`,
+      onMount(el, api) { el.querySelector('[data-close]').addEventListener('click', api.close); },
+    });
+  }
+
+  // The recap's line about the fight.
+  function recapFight(w) {
+    const f = Game.fight(gameWorkouts(), w.id, gameOpts());
+    if (!f || !f.damage) return '';
+    return `
+      <div class="recap-fight">
+        ${Game.bossSVG(f.boss.id, { ko: f.left === 0 })}
+        <div><b>${f.finisher ? `You defeated ${esc(f.boss.name)}!` : `${fmtNum(f.damage)} damage to ${esc(f.boss.name)}`}</b>
+          <span class="muted">${f.crits ? `${f.crits} critical hit${f.crits > 1 ? 's' : ''} · ` : ''}${f.left ? `${fmtNum(f.left)} health left` : f.finisher ? `${fmtNum(f.damage)} damage in this workout` : 'already beaten'}</span></div>
+      </div>`;
+  }
+
+  // ==================================================================
   //  VIEW: TODAY  (dashboard + log workouts)
   // ==================================================================
   function todayView() {
@@ -628,7 +785,7 @@
       const todayStr = ymdLocal(new Date());
       const todayDone = finishedWorkouts().find(w => w.date === todayStr && w.exercises.length);
       if (todayDone) {
-        return dash + `
+        return dashboardCard() + bossCard() + muscleCard() + `
           <div class="card">
             <div class="row spread">
               <div>
@@ -658,10 +815,11 @@
             : `<p class="muted" style="font-size:13px; margin-top:0">Tip: save any finished workout as a routine (from History) to start it with one tap next time.</p>`}
           <button class="btn primary block" style="margin-top:12px" data-action="start-workout">${routines.length ? 'Start empty workout' : 'Start a workout'}</button>
         </div>
+        ${bossCard()}
         ${muscleCard()}`;
     }
 
-    return dash + `
+    return dash + liveBar() + `
       <div class="card">
         <div class="row spread" style="margin-bottom:12px">
           <div style="flex:1">
@@ -1614,9 +1772,11 @@
         const ex = editable.exercises[+el.dataset.ex];
         const allDone = ex.sets.length && ex.sets.every(s => s.done);
         ex.sets.forEach(s => s.done = !allDone);
-        Store.upsertWorkout(editable);
         if (!allDone) buzz(60);
-        animateNext({ finishedEx: allDone ? null : +el.dataset.ex });
+        withBattle(() => {
+          Store.upsertWorkout(editable);
+          animateNext({ finishedEx: allDone ? null : +el.dataset.ex });
+        });
         if (!allDone) Buddy.react('cheer', pickOne(BUDDY_LINES.exerciseDone));
         break;
       }
@@ -1718,6 +1878,7 @@
       // so the horizontal chip rows never rebuild and keep their scroll position.
       case 'progress-metric': progressMetric = el.dataset.metric; buzz(15); render(); break;
       case 'open-metric-picker': openMetricPicker(); break;
+      case 'open-boss': showBoss(); break;
       case 'progress-gran':
         progressGran = el.dataset.gran;
         document.querySelectorAll('.seg-group .seg')
@@ -1792,6 +1953,7 @@
       set[el.dataset.field] = el.value === '' ? '' : Number(el.value);
       Store.upsertWorkout(w);
       refreshBeat(el.closest('.set-row'), set);
+      if (set.done) refreshLiveBar();
     } else if (el.dataset.action === 'edit-note') {
       w.exercises[+el.dataset.ex].note = el.value;
       Store.upsertWorkout(w);
@@ -1933,7 +2095,11 @@
     const unlocked = fresh ? takeNewAchievements() : [];
     const maxCount = Math.max(1, ...d.muscles.map(m => m.count));
     if (fresh) {
-      if (d.prs.length || unlocked.length) { buzz([0, 80, 40, 80, 40, 140]); beep(); confetti(); }
+      // Un-ticked sets count once you finish, so this can be the final blow.
+      const b = bossState();
+      const won = b.defeated && Store.getSettings().bossCelebrated !== b.key;
+      if (won) Store.setSetting('bossCelebrated', b.key);
+      if (d.prs.length || unlocked.length || won) { buzz([0, 80, 40, 80, 40, 140]); beep(); confetti(); }
       else buzz([0, 60, 40, 60]);
     }
     UI.sheet({
@@ -1950,6 +2116,7 @@
         <div class="recap-stats">
           ${d.stats.map(s => `<div class="recap-stat"><div class="recap-num">${esc(s.value)}</div><div class="recap-lbl">${esc(s.label)}</div></div>`).join('')}
         </div>
+        ${recapFight(w)}
         ${d.beat ? `<div class="recap-beat">▲ ${d.beat} set${d.beat > 1 ? 's' : ''} beat last time</div>` : ''}
         ${d.prs.length ? `
           <div class="recap-section">
@@ -2311,6 +2478,10 @@
     if (days === 0) ideas.push('Already trained today — legend! 🏆', 'Today’s done. Eat well, sleep well.');
     else if (days >= 4) ideas.push(`It’s been ${days} days… I missed you! 🥺`);
     else if (days >= 2) ideas.push(`${days} rest days — you’re fully charged ⚡`);
+    const b = bossState();
+    if (b.defeated) ideas.push(`${b.boss.name} is down! 🏆 A new boss comes Monday.`);
+    else if (b.damage > 0) ideas.push(`${b.boss.name} has ${fmtNum(b.left)} health left. Let’s finish it! ⚔️`);
+    else ideas.push(`${b.boss.name} is this week’s boss. Ready to fight? ⚔️`);
     if (goal && week >= goal) ideas.push('Weekly goal: smashed! Bonus round? 😎');
     else if (goal && goal - week === 1) ideas.push('Just ONE more workout to hit your weekly goal!');
     else if (week === 0) ideas.push('New week, clean slate. Let’s go!');
@@ -2342,10 +2513,12 @@
           add('target', '.target-chip.rec', 'Tap a target to fill in today’s sets. Beat last time!');
           add('tick-set', '[data-action="toggle-set-done"]:not(.on)', 'Tick a set when it’s done — or swipe the row right. I’ll cheer!');
           add('hold-stepper', '[data-action="step"]', 'Hold + or − to change numbers fast.');
+          add('live-boss', '.live-row', 'Every set you tick hits the boss. Beat last time for a critical hit! ⚔️');
           add('finish', '[data-action="finish-workout"]', 'Done? Tap Finish to see your recap 🎉');
           add('notes', '[data-action="toggle-note"]', 'Add a note to any exercise — seat height, how it felt…');
         } else {
           add('start-workout', '[data-action="start-workout"]', 'Press this to start logging a workout 💪');
+          add('boss', '.boss-card', 'This week’s boss! Train to bring its health down ⚔️');
           add('routines', '[data-action="start-routine"]', 'Your routines! One tap starts the whole workout.');
           add('ring', '.ring-wrap', 'Your weekly goal ring. Fill it up! Change the goal in Settings.');
           add('heatmap', '.bm-chip:not(.zero)', 'Tap a muscle to see what you trained for it this week.');
@@ -2425,6 +2598,8 @@
   Buddy.init({ greet: buddyGreeting, tapLine: buddyTapLine, chatter: buddyChatter,
     tips: buddyTipCandidates, tipShown: buddyTipShown, ...buddySettings() });
   document.body.classList.toggle('has-buddy', buddySettings().enabled);
+  // The boss collection starts empty in the week this feature arrives.
+  if (!Store.getSettings().bossSince) Store.setSetting('bossSince', weekKey(new Date()));
   if (!Store.getSettings().seenAchievements) {
     Store.setSetting('seenAchievements', achievementStatus().filter(a => a.unlocked).map(a => a.id));
   }

@@ -12,6 +12,9 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   session's numbers filled in, two one-tap targets (+1 rep or more weight)
   suggest how to beat it, sets that beat it get a ▲, and the recap counts
   them
+- Weekly boss fight: a monster whose health is your average training week.
+  Every ticked set does damage, beating last time is a critical hit, and
+  beaten bosses join a collection (missing a week costs nothing)
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
@@ -50,6 +53,7 @@ js/ui.js             bottom sheets, confirm/alert sheets, toasts
 js/bodymap.js        front/back body outline for the muscle heatmap
 js/shareimage.js     draws the recap PNG and opens the share sheet
 js/buddy.js          Rep the chibi buddy: SVG drawing, animation, speech
+js/game.js           the weekly boss: damage maths and monster drawings (no DOM)
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching
