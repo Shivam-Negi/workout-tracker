@@ -1054,11 +1054,147 @@
   }
 
   // ==================================================================
+  //  WRAPPED — js/wrapped.js has the numbers and the cards; this is the
+  //  full-screen story viewer and the ways into it.
+  // ==================================================================
+  const WRAPPED_MIN = 3;             // workouts a year needs to be worth a story
+  const yearCount = (year) => gameWorkouts().filter(w => w.done && +w.date.slice(0, 4) === year && w.exercises.length).length;
+  // On Today during December (the year so far) and January (last year, final).
+  function wrappedSeason() {
+    const now = new Date(), m = now.getMonth();
+    if (m !== 11 && m !== 0) return null;
+    const year = m === 0 ? now.getFullYear() - 1 : now.getFullYear();
+    return yearCount(year) >= WRAPPED_MIN ? { year, key: `${year}${m === 0 ? '-final' : ''}` } : null;
+  }
+  function wrappedCard() {
+    const s = wrappedSeason();
+    if (!s || Store.getSettings().wrappedSeen === s.key) return '';
+    return `
+      <button class="wrapped-card" data-action="open-wrapped" data-year="${s.year}">
+        <span class="wrapped-gift">🎁</span>
+        <span><b>Your ${s.year} Wrapped</b><span>${s.key.endsWith('final') ? 'The whole year, in a few cards' : 'Your year so far, in a few cards'}</span></span>
+        <span class="wrapped-go">›</span>
+      </button>`;
+  }
+
+  function wrappedSlides(year) {
+    const opts = gameOpts(), workouts = gameWorkouts().filter(w => w.done);
+    const volumes = Object.fromEntries(Game.ledger(workouts, opts).map(e => [e.id, e.volume]));
+    const s = Wrapped.stats(workouts, { year, now: new Date(), muscleOf: exMuscle, volumes, kgPer: unitLabel() === 'lb' ? Game.KG_PER_LB : 1 });
+    return Wrapped.slides(s, {
+      unit: unitLabel(), fmtTotal, stops: Journey.STOPS, accent: Store.getSettings().accent || ACCENTS[0],
+      rep: Buddy.parts, body: BodyMap.svg, bossSVG: Game.bossSVG,
+      bossWins: Game.wins(workouts, opts).filter(x => +x.key.slice(0, 4) === year).map(x => x.boss),
+    });
+  }
+
+  // Tap right or left (or swipe) to move, like phone stories. Cards wait
+  // for you; nothing moves on by itself.
+  function showWrapped(year) {
+    if (yearCount(year) < WRAPPED_MIN || document.querySelector('.wrapped')) return;
+    const cards = wrappedSlides(year), season = wrappedSeason();
+    const opener = document.activeElement;
+    let at = 0, busy = false, closed = false;
+    const root = document.createElement('div');
+    root.className = 'wrapped';
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-label', `Your ${year} Wrapped`);
+    root.innerHTML = `
+      <div class="wrapped-stage" aria-live="polite"></div>
+      <button class="wrapped-nav prev" aria-label="Previous card"></button>
+      <button class="wrapped-nav next" aria-label="Next card"></button>
+      <div class="wrapped-top">
+        <div class="wrapped-bars">${cards.map(() => '<i></i>').join('')}</div>
+        <button class="wrapped-close" aria-label="Close">✕</button>
+      </div>
+      <div class="wrapped-bottom"><button class="wrapped-share">Share this card</button></div>`;
+    document.body.appendChild(root);
+    document.body.classList.add('sheet-open');
+    const stage = root.querySelector('.wrapped-stage'), bars = root.querySelectorAll('.wrapped-bars i');
+
+    function paint() {
+      const c = cards[at];
+      root.style.setProperty('--w1', c.bg[0]);
+      root.style.setProperty('--w2', c.bg[1]);
+      root.classList.toggle('dark-ink', c.ink !== '#ffffff');
+      stage.innerHTML = Wrapped.svg(c);
+      bars.forEach((b, i) => b.classList.toggle('on', i <= at));
+      root.querySelector('.prev').disabled = at === 0;
+      root.querySelector('.next').setAttribute('aria-label', at === cards.length - 1 ? 'Finish' : 'Next card');
+      if (c.id === 'finale') { confetti(); buzz([0, 60, 40, 60, 40, 140]); } else buzz(8);
+    }
+    function go(step) {
+      if (at + step < 0) return;
+      if (at + step >= cards.length) return close();
+      at += step;
+      paint();
+    }
+    function close() {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKey);
+      root.classList.add('closing');
+      setTimeout(() => {
+        root.remove();
+        if (!document.querySelector('.sheet-root')) document.body.classList.remove('sheet-open');
+        if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+        // Seen this season: leave Today, but say where it went.
+        if (season && season.year === year && Store.getSettings().wrappedSeen !== season.key) {
+          Store.setSetting('wrappedSeen', season.key);
+          render();
+          UI.toast('Find it any time in History → Year');
+        }
+      }, 220);
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowRight') go(1);
+      else if (e.key === 'ArrowLeft') go(-1);
+    };
+    document.addEventListener('keydown', onKey);
+    root.querySelector('.next').addEventListener('click', () => { if (!swiped) go(1); });
+    root.querySelector('.prev').addEventListener('click', () => { if (!swiped) go(-1); });
+    root.querySelector('.wrapped-close').addEventListener('click', close);
+
+    // Swipe sideways to move, down to close.
+    let x0 = null, y0 = 0, swiped = false;
+    root.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; swiped = false; }, { passive: true });
+    root.addEventListener('touchend', (e) => {
+      if (x0 == null) return;
+      const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+      x0 = null;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 45) return;
+      swiped = true;                 // so the tap underneath doesn't count too
+      setTimeout(() => { swiped = false; }, 400);
+      if (Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+      else if (dy > 90) close();
+    }, { passive: true });
+
+    root.querySelector('.wrapped-share').addEventListener('click', async (e) => {
+      if (busy) return;
+      busy = true;
+      const btn = e.currentTarget, c = cards[at];
+      btn.textContent = 'Preparing…';
+      try {
+        const result = await ShareImage.share(await Wrapped.image(c), `wrapped-${year}-${c.id}.png`, `My ${year} Wrapped`);
+        if (result === 'downloaded') UI.toast('Image saved');
+      } catch {
+        UI.toast('Couldn’t make the image. Please try again.');
+      }
+      btn.textContent = 'Share this card';
+      busy = false;
+    });
+    paint();
+    root.querySelector('.next').focus({ preventScroll: true });
+  }
+
+  // ==================================================================
   //  VIEW: TODAY  (dashboard + log workouts)
   // ==================================================================
   function todayView() {
     // No backup nag in the middle of a workout.
-    return (Store.getActiveWorkout() ? '' : backupBanner()) + todayBody();
+    return (Store.getActiveWorkout() ? '' : backupBanner() + wrappedCard()) + todayBody();
   }
   function todayBody() {
     const active = Store.getActiveWorkout();
@@ -1289,6 +1425,7 @@
         </div>
         <div class="yr-summary"><span><b data-count="${workouts}">${workouts}</b> workouts</span><span><b data-count="${sets}">${sets}</b> sets</span></div>
         <div class="yr-months">${months}</div>
+        ${yearCount(calYear) >= WRAPPED_MIN ? `<button class="btn block wrapped-open" data-action="open-wrapped" data-year="${calYear}">🎁 Your ${calYear} Wrapped</button>` : ''}
         <div class="yr-legend">Less <i class="yr-cell lv0"></i><i class="yr-cell lv1"></i><i class="yr-cell lv2"></i><i class="yr-cell lv3"></i><i class="yr-cell lv4"></i> More</div>
       </div>`;
   }
@@ -2340,6 +2477,7 @@
         break;
       case 'open-metric-picker': openMetricPicker(); break;
       case 'open-boss': showBoss(); break;
+      case 'open-wrapped': showWrapped(+el.dataset.year); break;
       case 'open-race': showRace(); break;
       case 'open-journey': showJourney(); break;
       case 'plateau-later': postponePlateau(el.dataset.name); break;
@@ -2952,6 +3090,8 @@
     if (days === 0) ideas.push('Already trained today — legend! 🏆', 'Today’s done. Eat well, sleep well.');
     else if (days >= 4) ideas.push(`It’s been ${days} days… I missed you! 🥺`);
     else if (days >= 2) ideas.push(`${days} rest days — you’re fully charged ⚡`);
+    const gift = wrappedSeason();
+    if (gift && Store.getSettings().wrappedSeen !== gift.key) ideas.push(`Your ${gift.year} Wrapped is here! Shall we look back together? 🎁`);
     const b = bossState();
     if (b.defeated) ideas.push(`${b.boss.name} is down! 🏆 A new boss comes Monday.`);
     else if (b.damage > 0) ideas.push(`${b.boss.name} has ${fmtNum(b.left)} health left. Let’s finish it! ⚔️`);
@@ -3002,6 +3142,7 @@
           add('notes', '[data-action="toggle-note"]', 'Add a note to any exercise — seat height, how it felt…');
         } else {
           add('start-workout', '[data-action="start-workout"]', 'Press this to start logging a workout 💪');
+          add('wrapped', '.wrapped-card', 'Your year is wrapped up in here. Tap to open it! 🎁');
           add('suggest', '.suggest-btn', 'Can’t decide? I’ll pick your most rested muscles and build the workout ✨');
           add('rest-map', '[data-action="body-mode"][data-mode="rest"]', 'See which muscles are rested and which need more time.');
           add('boss', '.boss-card', 'This week’s boss! Train to bring its health down ⚔️');

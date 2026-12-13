@@ -431,5 +431,5 @@ const Buddy = (() => {
     if (Date.now() - lastTipAt > 30000) later('viewTip', 2600, () => { if (Date.now() - lastPoke > 1500) tryTip(); });
   }
 
-  return { init, configure, say, react, figure, viewChanged, tip: tryTip };
+  return { init, configure, say, react, figure, viewChanged, tip: tryTip, parts: SVG_PARTS };
 })();

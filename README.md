@@ -25,6 +25,8 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   for the muscles that are rested, and the muscle map can show recovery
 - Plateau alert: when a lift hasn't improved in four sessions, Rep offers
   a lighter day or a different rep range, ready to tap
+- Wrapped: your year in story cards, each shareable as an image. On Today
+  in December and January, and any time from History → Year
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
@@ -66,6 +68,7 @@ js/buddy.js          Rep the chibi buddy: SVG drawing, animation, speech
 js/game.js           weekly boss and ghost race: the maths and drawings (no DOM)
 js/journey.js        lifting journey: milestones and the map drawing (no DOM)
 js/coach.js          what to train next, worked out from your log (no DOM)
+js/wrapped.js        the year's numbers and story cards, drawn as SVG
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching

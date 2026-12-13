@@ -94,6 +94,14 @@ const Game = (() => {
     return Math.max(500, Math.round(hp / 50) * 50);
   }
 
+  // Every boss beaten since the game began: [{ key: 'the week', boss }].
+  function wins(workouts, opts) {
+    const weeks = byWeek(ledger(workouts, opts), opts.weekKey);
+    return Object.keys(weeks).sort()
+      .filter(k => !(opts.since && k < opts.since) && weeks[k].damage >= hpFor(k, weeks, opts))
+      .map(k => ({ key: k, boss: bossFor(k) }));
+  }
+
   function boss(workouts, opts) {
     const weeks = byWeek(ledger(workouts, opts), opts.weekKey);
     const key = opts.weekKey(opts.now);
@@ -104,11 +112,7 @@ const Game = (() => {
     };
     const cur = result(key);
     const collection = {};           // boss id → times beaten, since the game began
-    for (const k of Object.keys(weeks)) {
-      if (opts.since && k < opts.since) continue;
-      const r = result(k);
-      if (r.defeated) collection[r.boss.id] = (collection[r.boss.id] || 0) + 1;
-    }
+    for (const w of wins(workouts, opts)) collection[w.boss.id] = (collection[w.boss.id] || 0) + 1;
     const dow = (opts.now.getDay() + 6) % 7; // 0 = Monday
     return { ...cur, daysLeft: 6 - dow, collection };
   }
@@ -250,5 +254,5 @@ const Game = (() => {
     return `<svg class="boss-svg ${ko ? 'ko' : ''} ${cls}" viewBox="0 0 120 110" aria-hidden="true"><g class="m-all">${b.art}</g></svg>`;
   };
 
-  return { ledger, boss, fight, race, bossSVG, BOSSES, KG_PER_LB };
+  return { ledger, boss, wins, fight, race, bossSVG, BOSSES, KG_PER_LB };
 })();
