@@ -30,6 +30,10 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
 - Cardio: a quick log for treadmill and bike (time, distance, incline or
   level), with a weekly minutes goal, its own charts and a heart on the
   calendar. Kept apart from strength workouts
+- Road trip: cardio kilometres carry Rep along the real road from Manali to
+  Leh (430 km). Each session plays the ride through changing scenery, with
+  a postcard at every stop, small surprises in between, and treadmill
+  incline added up as metres climbed
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
@@ -73,6 +77,8 @@ js/journey.js        lifting journey: milestones and the map drawing (no DOM)
 js/coach.js          what to train next, worked out from your log (no DOM)
 js/wrapped.js        the year's numbers and story cards, drawn as SVG
 js/cardio.js         cardio maths and the machine drawings (no DOM)
+js/trip.js           road trip: the route, stops and progress (no DOM)
+js/road.js           road trip: the moving scenery, postcards and stamp
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching

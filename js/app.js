@@ -1093,6 +1093,7 @@
         </div>
         ${cardioRows(today)}
         ${cardioButtons(today)}
+        ${tripRow()}
       </div>`;
   }
 
@@ -1111,7 +1112,7 @@
     const old = id && Store.getCardio().find(c => c.id === id);
     if (id && !old) return;
     const s = old ? { ...old } : { machine, date, distance: null };
-    let prev, minutesTouched = !!old, saved = false;
+    let prev, minutesTouched = !!old, saved = false, cardioId = id;
     const M = () => Cardio.MACHINES[s.machine];
     const repFigure = () => buddySettings().enabled ? Buddy.figure({ anim: 'cardio', mood: 'happy' }) : '';
     function fill() {
@@ -1150,16 +1151,17 @@
       <p class="cardio-note" aria-live="polite"></p>
       <button class="btn primary block" data-save>${old ? 'Save changes' : 'Save'}</button>
       ${old ? '<button class="btn danger ghost block" style="margin-top:10px" data-delete>Delete</button>' : ''}`;
-    const done = (c) => {
+    const done = (c, ride) => {
       const cmp = Cardio.compare(c, prev), goal = Store.getSettings().cardioGoal;
       const mins = cardioWeeks(1)[0], inWeek = weekKey(new Date(c.date + 'T00:00:00')) === mins.key;
       const line = !cmp ? '' : cmp.faster ? `${cmp.speed} km/h, faster than last time! ▲`
         : cmp.harder ? `${cmp.speed} km/h on a ${c.machine === 'treadmill' ? 'steeper incline' : 'harder level'}. Strong!` : `${cmp.speed} km/h on average`;
       return `
         <div class="cardio-done">
-          ${Cardio.scene(c.machine, repFigure())}
+          ${ride ? ride.html : Cardio.scene(c.machine, repFigure())}
           <div class="cardio-big">${fmtMins(c.minutes)}${c.distance ? ` · ${c.distance} km` : ''}</div>
           <p class="sheet-msg">${line || 'Nice work. Your heart says thanks!'}</p>
+          ${ride ? ride.note : c.distance ? `<p class="trip-note">${tripNext(tripStatus())}.</p>` : ''}
           ${inWeek ? `<div class="cardio-week"><span class="row spread"><b>This week</b><span class="muted">${mins.minutes} of ${goal} min</span></span>
             <span class="goal-bar"><i style="width:${clamp(mins.minutes / goal * 100, 3, 100).toFixed(0)}%"></i></span></div>` : ''}
           <button class="btn primary block" data-close>Done</button>
@@ -1220,6 +1222,8 @@
             if (!old) s.distance = null;
             fill(); paint(); buzz(8);
           } else if (b.hasAttribute('data-close')) api.close();
+          else if (b.dataset.postcard) showPostcard(b.dataset.postcard);
+          else if (b.hasAttribute('data-add-distance')) { api.close(); openCardio({ id: cardioId }); }
           else if (b.hasAttribute('data-delete')) {
             Store.deleteCardio(old.id);
             api.close(); render();
@@ -1229,11 +1233,16 @@
             saved = true;
             const goal = Store.getSettings().cardioGoal, before = cardioMinutesThisWeek();
             const c = Store.saveCardio({ ...s, distance: s.distance || null });
+            cardioId = c.id;
             render();
-            if (old) { api.close(); UI.toast('Cardio updated'); return; }
-            el.querySelector('.sheet-title').textContent = 'Cardio done!';
+            // Adding a distance you skipped gets its ride too.
+            if (old && !(c.distance && !old.distance)) { api.close(); UI.toast('Cardio updated'); return; }
+            el.querySelector('.sheet-title').textContent = old ? 'Back on the road!' : 'Cardio done!';
             el.querySelector('.cardio-date')?.remove();
-            box.innerHTML = done(c);
+            const ride = tripRide(c);
+            box.innerHTML = done(c, ride);
+            el.scrollTop = 0;
+            if (ride) ride.start(box);
             box.querySelector('[data-close]').focus({ preventScroll: true });
             if (before < goal && cardioMinutesThisWeek() >= goal) { confetti(); buzz([0, 60, 40, 60, 40, 140]); } else buzz(30);
           }
@@ -1266,7 +1275,7 @@
     const same = now ? runs.filter(c => (c.level ?? null) === (now.level ?? null)) : [];
     const from = same[0], gain = same.length > 1 ? Math.round((Cardio.speed(now) - Cardio.speed(from)) * 10) / 10 : 0;
 
-    return `
+    return tripCard() + `
       <div class="card">
         <div class="row spread wk-head"><h2>Minutes per week</h2><span class="wk-key"><i></i>Goal ${goal}</span></div>
         <div class="wk-summary"><span class="chart-cur">${w.minutes}<small class="unit"> min</small></span>
@@ -1289,6 +1298,231 @@
             .map(([n, l]) => `<div class="stat"><div class="stat-num">${n}</div><div class="stat-lbl">${l}</div></div>`).join('')}
         </div>
       </div>`;
+  }
+
+  // ==================================================================
+  //  ROAD TRIP — cardio kilometres carry Rep from Manali to Leh.
+  //  js/trip.js works out where Rep is, js/road.js draws it. Nothing is
+  //  stored: it all comes from the cardio sessions.
+  // ==================================================================
+  const tripStatus = () => Trip.status(Store.getCardio());
+  const lightAt = (h) => h >= 19 || h < 5 ? 'night' : h >= 17 || h < 7 ? 'dusk' : 'day';
+  const tripLook = (extra) => ({
+    rep: buddySettings().enabled ? Buddy.parts : '', accent: Store.getSettings().accent || ACCENTS[0],
+    light: lightAt(new Date().getHours()), mode: (Cardio.sorted(Store.getCardio()).filter(c => c.distance).pop() || {}).machine || 'bike', ...extra,
+  });
+  const fmtKm = (km) => `${(Math.round(km * 10) / 10).toLocaleString()} km`;
+  const tripNext = (st) => st.done ? (st.extra ? `Arrived! ${fmtKm(st.extra)} saved for the next trip` : 'Arrived!') : `${st.next.name} in ${fmtKm(st.left)}`;
+  const tripHint = (st) => st.near != null ? `<span class="trip-hint">👀 Something’s hidden ${st.near < 0.5 ? 'just ahead' : `${fmtKm(st.near)} ahead`}</span>` : '';
+  const stampDate = (d) => { const t = new Date(d + 'T00:00:00'); return [`${t.getDate()} ${t.toLocaleDateString('en', { month: 'short' }).toUpperCase()}`, String(t.getFullYear())]; };
+  const postcard = (s) => Road.postcard(s, tripLook({ date: stampDate(s.date) }));
+
+  // The scene with its two labels: how far along, and how high up.
+  const tripScene = (km, look) => `
+    <span class="trip-view">${Road.svg(km, look)}
+      <span class="trip-hud"><b data-km>${fmtKm(km)}</b><b data-alt>${Trip.altAt(km).toLocaleString()} m</b></span></span>`;
+  function tripDriver(el, look) {
+    const svg = el.querySelector('.road-svg'), k = el.querySelector('[data-km]'), a = el.querySelector('[data-alt]'), p = el.querySelector('.road-profile');
+    return (km) => {
+      Road.drive(svg, km, look);
+      k.textContent = fmtKm(km); a.textContent = `${Trip.altAt(km).toLocaleString()} m`;
+      if (p) Road.moveProfile(p, km);
+    };
+  }
+  // Roll from one kilometre to another. Stops early if the sheet closes.
+  function roll({ from, to, ms, el, step, done }) {
+    let t0 = null, over = false;
+    const end = () => { if (over) return; over = true; step(to); done(); };
+    function tick(t) {
+      if (over || !el.isConnected) return;
+      t0 = t0 ?? t;
+      const r = Math.min(1, (t - t0) / ms), e = r < 0.5 ? 2 * r * r : 1 - (2 - 2 * r) ** 2 / 2;
+      if (r >= 1) return end();
+      step(from + (to - from) * e);
+      requestAnimationFrame(tick);
+    }
+    if (reducedMotion()) end(); else requestAnimationFrame(tick);
+    return end;
+  }
+
+  // Today: one line under the cardio buttons.
+  function tripRow() {
+    const st = tripStatus();
+    return !st.total ? '' : `
+      <button class="trip-row" data-action="open-trip">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19.500L9 7L13 13.500L15.500 10L22 19.500Z"/><path d="M6.700 11.200L9 13L11 10.500"/></svg>
+        <span><b>${st.done ? 'You made it to Leh!' : tripNext(st)}</b><span class="muted">${st.done ? 'See your postcards' : `${Trip.NAME} · ${fmtKm(st.km)} of ${Trip.KM}`}</span></span>
+        <span class="chev">›</span>
+      </button>`;
+  }
+
+  // Progress → Cardio: where Rep is right now.
+  function tripCard() {
+    const st = tripStatus();
+    return `
+      <button class="card trip-card" data-action="open-trip">
+        ${tripScene(st.km, tripLook())}
+        <span class="row spread trip-title"><span class="card-h">${Trip.NAME}</span><span class="muted">${st.got ? `${st.got} / ${Trip.STOPS.length} postcards` : `${Trip.KM} km`}</span></span>
+        ${Road.profile(st)}
+        <span class="trip-next">${st.total ? tripNext(st) : 'Log a distance and Rep sets off from Manali'}</span>${tripHint(st)}
+      </button>`;
+  }
+
+  // After saving a session: ride the new kilometres, then unpack what
+  // they brought. Returns the HTML and a function that starts it.
+  function tripRide(c) {
+    const g = Trip.gained(Store.getCardio(), c.id), st = g.after;
+    const isToday = c.date === ymdLocal(new Date());
+    const look = tripLook({ mode: c.machine, light: isToday ? lightAt(new Date(c.createdAt).getHours()) : 'day' });
+    if (!c.distance && !st.done) {
+      const near = st.last && st.last.km ? `near ${st.last.name}` : 'in Manali';
+      return {
+        html: `${tripScene(st.km, { ...look, camp: true, light: look.light === 'day' ? 'dusk' : look.light })}`,
+        note: `<p class="trip-note">No distance this time, so ${look.rep ? 'Rep has set up camp' : 'the trip is camped'} ${near}. <button class="linkish" data-add-distance>Add the distance</button></p>`,
+        start() {},
+      };
+    }
+    if (g.to <= g.from) return null;
+    const gifts = () => `
+      ${g.finished ? `<div class="trip-finish">${Road.stamp(stampDate(st.finished).join(' '))}<p><b>You made it to Leh!</b> All ${Trip.KM} km of it.</p></div>` : ''}
+      ${g.stops.length ? `<div class="trip-mail ${g.stops.length > 1 ? 'many' : ''}">${[...g.stops].reverse().map(s => `<button data-postcard="${s.id}" aria-label="Open the postcard from ${s.name}">${postcard(st.stops.find(x => x.id === s.id))}</button>`).join('')}</div>
+        <p class="trip-got">${g.stops.length > 1 ? `${g.stops.length} new postcards!` : `New postcard from ${g.stops[0].name}!`}</p>` : ''}
+      ${g.finds.map(f => `<div class="trip-found">${Road.find(f.id)}<span><b>${f.name}</b><span class="muted">${f.note}</span></span></div>`).join('')}
+      ${g.peaks.slice(-1).map(p => `<div class="trip-found"><i>${p.icon}</i><span><b>You’ve climbed ${p.name}!</b><span class="muted">${fmtNum(st.up)} m on the treadmill so far</span></span></div>`).join('')}
+      <p class="trip-note">${g.up >= 1 ? `+${fmtNum(g.up)} m climbed. ` : ''}${tripNext(st)}.</p>`;
+    return {
+      html: `${tripScene(g.from, look)}${Road.profile(st, g.from)}`,
+      note: '<div class="trip-gifts" aria-live="polite"></div>',
+      start(el) {
+        const go = tripDriver(el, look), view = el.querySelector('.trip-view');
+        const todo = [...g.finds.map(f => ({ km: f.km, icon: Road.find(f.id), name: f.name })), ...g.stops.map(s => ({ km: s.km, icon: '<i>📮</i>', name: s.name }))].sort((a, b) => a.km - b.km);
+        const skip = roll({
+          from: g.from, to: g.to, el, ms: clamp(2600 + (g.to - g.from) * 260, 3000, 8000),
+          step(km) {
+            go(km);
+            while (todo.length && todo[0].km <= km) {
+              const x = todo.shift();
+              view.querySelector('.trip-pop')?.remove();
+              view.insertAdjacentHTML('beforeend', `<span class="trip-pop">${x.icon}${x.name}</span>`);
+              buzz(20);
+            }
+          },
+          done() {
+            view.classList.remove('rolling');
+            el.querySelector('.trip-gifts').innerHTML = gifts();
+            if (g.finished) { confetti(); buzz([0, 60, 40, 60, 40, 140]); } else if (g.stops.length) buzz([0, 30, 40, 60]);
+          },
+        });
+        view.classList.add('rolling');
+        if (reducedMotion()) view.classList.remove('rolling');
+        view.addEventListener('click', skip);
+      },
+    };
+  }
+
+  // A postcard up close, with its story and a share button.
+  function showPostcard(id) {
+    const s = tripStatus().stops.find(x => x.id === id);
+    if (!s || !s.date) return;
+    UI.sheet({
+      title: s.name,
+      html: `<div class="trip-big">${postcard(s)}</div>
+        <p class="sheet-msg" style="margin:14px 0 4px">${s.fact}</p>
+        <p class="muted center" style="font-size:12.5px;margin:0 0 16px">${s.km ? 'Reached' : 'Set off'} on ${fmtDate(s.date)}</p>
+        <div class="sheet-actions"><button class="btn ghost" data-close>Close</button><button class="btn primary" data-share>Share</button></div>`,
+      onMount(el, api) {
+        el.querySelector('[data-close]').addEventListener('click', api.close);
+        let busy = false;
+        el.querySelector('[data-share]').addEventListener('click', async (e) => {
+          if (busy) return;
+          busy = true;
+          const btn = e.currentTarget;
+          btn.textContent = 'Preparing…';
+          try {
+            const result = await ShareImage.share(await Road.image(s, tripLook({ date: stampDate(s.date) })), `postcard-${s.id}.png`, `Postcard from ${s.name}`);
+            if (result === 'downloaded') UI.toast('Postcard saved');
+          } catch {
+            UI.toast('Couldn’t make the image. Please try again.');
+          }
+          btn.textContent = 'Share';
+          busy = false;
+        });
+      },
+    });
+  }
+
+  // The whole trip: look back along the road, the climb, the album.
+  function openTrip() {
+    const st = tripStatus(), look = tripLook(), t = st.trip;
+    const days = st.finished ? daysBetween(st.started, st.finished) + 1 : 0;
+    const stat = (n, l) => `<div class="stat"><div class="stat-num">${n}</div><div class="stat-lbl">${l}</div></div>`;
+    const here = st.total ? `${tripNext(st)}${tripHint(st)}` : 'Log a cardio session with a distance to set off';
+    UI.sheet({
+      title: st.done ? 'You made it to Leh!' : Trip.NAME,
+      className: 'trip-sheet',
+      html: `
+        ${tripScene(st.km, look)}
+        <div class="trip-scrub" ${st.km ? `role="slider" tabindex="0" aria-label="Look back along the road" aria-valuemin="0" aria-valuemax="${Math.round(st.km)}" aria-valuenow="${Math.round(st.km)}"` : ''}>${Road.profile(st)}</div>
+        <p class="trip-cap" aria-live="off">${here}</p>
+        ${st.km >= 1 ? `<div class="row trip-tools"><span class="muted">Drag the hills to look back</span>${reducedMotion() ? '' : '<button class="btn" data-replay>▶ Replay</button>'}</div>` : ''}
+        ${st.done ? `<div class="trip-finish">${Road.stamp(stampDate(st.finished).join(' '))}<p><b>${Trip.FROM} to ${Trip.TO}, done!</b> ${fmtNum(days)} day${days === 1 ? '' : 's'}, ${t.sessions} session${t.sessions === 1 ? '' : 's'} and ${fmtMins(t.minutes)} on the road. Your longest was ${fmtKm(t.longest)}.</p></div>` : ''}
+        <div class="trip-stats">${stat(fmtKm(st.km), `of ${Trip.KM} km`)}${stat(`${st.got}`, `of ${Trip.STOPS.length} postcards`)}${stat(`${st.found}`, `of ${Trip.FINDS.length} surprises`)}</div>
+        <h3>Climbed on the treadmill</h3>
+        <div class="trip-climb">
+          <span class="jline"><span class="jend">${st.lastPeak ? st.lastPeak.icon : '👟'}</span><span class="jbar"><i style="width:${(st.peakPct * 100).toFixed(1)}%"></i></span><span class="jend ${st.peak ? 'todo' : ''}">${st.peak ? st.peak.icon : '🏁'}</span></span>
+          <p><b>${fmtNum(st.up)} m</b> ${!st.up ? 'so far. Log a treadmill session with an incline and the metres add up here.' : `${st.lastPeak ? `so far, higher than ${st.lastPeak.name}. ` : 'so far. '}${st.peak ? `${fmtNum(st.peak.m - st.up)} m to ${st.peak.name}.` : ''}`}</p>
+        </div>
+        <h3>Postcards</h3>
+        <div class="trip-album">${st.stops.map(s => s.date
+          ? `<button data-postcard="${s.id}" aria-label="Postcard from ${s.name}">${postcard(s)}</button>`
+          : `<div class="blank"><b>?</b><span>${s.km} km</span></div>`).join('')}</div>
+        <h3>Surprises on the road</h3>
+        <div class="trip-finds">${st.finds.map(f => `<button class="${f.date ? '' : 'hidden-find'}" data-find="${f.id}" aria-label="${f.date ? f.name : 'Not found yet'}">${Road.find(f.id)}<span>${f.date ? f.name : '?'}</span></button>`).join('')}</div>
+        <p class="muted" style="font-size:12.5px;margin:14px 0 0">Your cardio distance moves Rep along the real road from Manali, and treadmill incline adds up as metres climbed. Distances and heights are approximate.</p>
+        <div class="sheet-actions"><button class="btn primary" data-close>Close</button></div>`,
+      onMount(el, api) {
+        const go = tripDriver(el, look), cap = el.querySelector('.trip-cap'), bar = el.querySelector('.trip-scrub'), replay = el.querySelector('[data-replay]');
+        let at = st.km, stop = null;
+        function show(km) {
+          at = clamp(km, 0, st.km);
+          go(at);
+          const s = st.stops.filter(x => x.km <= at + 0.05).pop();
+          if (at >= st.km - 0.05) cap.innerHTML = here;
+          else cap.textContent = `${Math.abs(s.km - at) < 1.5 ? s.name : `Past ${s.name}`}${s.date ? ` · ${shortDate(s.date)}` : ''}`;
+          bar.setAttribute('aria-valuenow', Math.round(at));
+          bar.setAttribute('aria-valuetext', `${fmtKm(at)}, ${cap.textContent}`);
+        }
+        const halt = () => { if (stop) { stop(); stop = null; } };
+        if (st.km) {
+          const move = (e) => { const r = bar.getBoundingClientRect(); show(Road.kmAt((e.clientX - r.left) / r.width)); };
+          let on = false;
+          bar.addEventListener('pointerdown', (e) => { halt(); on = true; bar.setPointerCapture(e.pointerId); move(e); });
+          bar.addEventListener('pointermove', (e) => { if (on) move(e); });
+          ['pointerup', 'pointercancel'].forEach(n => bar.addEventListener(n, () => { on = false; }));
+          bar.addEventListener('keydown', (e) => {
+            const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, Home: -999, End: 999 }[e.key];
+            if (d) { e.preventDefault(); halt(); show(at + d); }
+          });
+        }
+        if (replay) replay.addEventListener('click', () => {
+          if (stop) return halt();
+          replay.textContent = '■ Stop';
+          let live = true;
+          const end = roll({ from: 0, to: st.km, el, ms: clamp(st.km * 220, 5000, 45000), step: (km) => { if (live) show(km); }, done() { replay.textContent = '▶ Replay'; stop = null; } });
+          stop = () => { const keep = at; live = false; end(); live = true; show(keep); };
+        });
+        el.addEventListener('click', (e) => {
+          const b = e.target.closest('button');
+          if (!b) return;
+          if (b.hasAttribute('data-close')) api.close();
+          else if (b.dataset.postcard) showPostcard(b.dataset.postcard);
+          else if (b.dataset.find) {
+            const f = st.finds.find(x => x.id === b.dataset.find), after = Trip.STOPS.filter(s => s.km < f.km).pop();
+            UI.toast(f.date ? `<b>${f.name}.</b> ${f.note}` : `Still hidden, somewhere after ${after.name}.`);
+          }
+        });
+      },
+    });
   }
 
   // ==================================================================
@@ -2755,6 +2989,7 @@
       case 'open-wrapped': showWrapped(+el.dataset.year); break;
       case 'open-race': showRace(); break;
       case 'open-journey': showJourney(); break;
+      case 'open-trip': openTrip(); break;
       case 'plateau-later': postponePlateau(el.dataset.name); break;
       case 'edit-goal': editGoal(el.dataset.name); break;
       case 'progress-gran':
@@ -3368,6 +3603,8 @@
       if (left <= 0) ideas.push('Cardio goal for the week: done! 🚴');
       else if (left <= 40) ideas.push(`${left} more cardio minutes to hit this week’s goal. One session does it!`);
     }
+    const road = tripStatus();
+    if (road.total && !road.done) ideas.push(road.left <= 6 ? `Only ${fmtKm(road.left)} to ${road.next.name}! One more session? 🏔️` : `We’re past ${road.last.name} on the road to Leh. ${road.next.name} is next! 🏔️`);
     const goal = Store.getSettings().weeklyGoal, week = workoutsThisWeek();
     if (days === 0) ideas.push('Already trained today — legend! 🏆', 'Today’s done. Eat well, sleep well.');
     // Cardio days aren't rest days, so Rep doesn't miss you after one.
@@ -3431,6 +3668,7 @@
           add('start-workout', '[data-action="start-workout"]', 'Press this to start logging a workout 💪');
           add('wrapped', '.wrapped-card', 'Your year is wrapped up in here. Tap to open it! 🎁');
           add('cardio', '.cardio-btns', 'Treadmill or bike today? Log it here. It only takes a few seconds 🚴');
+          add('trip', '.trip-row', 'Your cardio kilometres take us to Leh! Tap to see the road 🏔️');
           add('suggest', '.suggest-btn', 'Can’t decide? I’ll pick your most rested muscles and build the workout ✨');
           add('rest-map', '[data-action="body-mode"][data-mode="rest"]', 'See which muscles are rested and which need more time.');
           add('boss', '.boss-card', 'This week’s boss! Train to bring its health down ⚔️');
@@ -3451,6 +3689,7 @@
         break;
       case 'progress':
         add('cardio-progress', '[data-action="progress-tab"][data-tab="cardio"]:not(.on)', 'Your cardio has its own charts. Tap to see them ❤️');
+        add('trip-card', '.trip-card', 'That’s us on the road to Leh! Tap for postcards and surprises 📮');
         add('goal', '.goal-set', 'Pick a weight to aim for and I’ll guess when we get there 🎯');
         add('granularity', '[data-action="progress-gran"]:not(.on)', 'Switch to Week or Month to see the bigger picture.');
         add('metric-picker', '.metric-picker', 'Tap here to chart any exercise — search it or filter by muscle.');
