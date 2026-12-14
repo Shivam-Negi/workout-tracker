@@ -1049,3 +1049,100 @@ html[data-theme="light"] .racer.ghost .buddy-figure { filter: grayscale(1) brigh
 @keyframes w-grow { from { transform: scaleX(0); } to { transform: none; } }
 @keyframes w-rise { from { transform: scaleY(0); } to { transform: none; } }
 @keyframes w-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* ------------------------------------------------------------------
+   Cardio: Today card, log sheet, charts (js/cardio.js)
+------------------------------------------------------------------ */
+:root { --cardio: #ff6f91; }
+html[data-theme="light"] { --cardio: #d6336c; }
+.heart { font-style: normal; color: var(--cardio); }
+.cardio-head { gap: 14px; }
+.cardio-head h2 { margin: 0 0 2px; }
+.cardio-head .muted { font-size: 13px; }
+.cardio-head b { color: var(--text); font-size: 15px; }
+.ring-wrap.small { width: 56px; height: 56px; }
+.ring-wrap.small .ring { width: 56px; height: 56px; }
+.ring-wrap.small .heart { font-size: 20px; line-height: 1; }
+.cardio-icon { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.cardio-icon .f { fill: currentColor; stroke: none; }
+.cardio-row {
+  width: 100%; display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px; text-align: left; font: inherit; font-size: 14px;
+  color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; cursor: pointer;
+}
+.cardio-row + .cardio-row { margin-top: 8px; }
+.cardio-row .cardio-icon { color: var(--cardio); }
+.cardio-row b, .cardio-row .muted { display: block; }
+.cardio-row .muted { font-size: 12.5px; margin-top: 1px; }
+.cardio-row .chev { margin-left: auto; color: var(--text-dim); font-size: 20px; }
+.cardio-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.cardio-btns .btn { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.cal-heart { position: absolute; top: 2px; right: 4px; font-style: normal; font-size: 10px; line-height: 1; color: var(--cardio); }
+.cal-cell.selected .cal-heart { color: #fff; }
+
+.cardio-date { margin: -6px 0 12px; font-size: 13px; }
+.cardio-field { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 12px; margin-top: 10px; }
+.cf-label { font-size: 15px; font-weight: 600; }
+.cf-label small { display: block; font-size: 12px; font-weight: 400; color: var(--text-dim); }
+.cardio-field .stepper { grid-template-columns: 54px 1fr 54px; border-radius: 14px; }
+.cardio-field .step { height: 52px; font-size: 24px; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.cardio-field label { display: flex; align-items: baseline; justify-content: center; gap: 4px; margin: 0; }
+.cardio-field input { width: 74px; flex: none; padding: 8px 0; text-align: right; font-size: 24px; font-weight: 800; }
+.cardio-field label span { min-width: 26px; }
+.cardio-mins { margin: 8px 0 4px 104px; flex-wrap: nowrap; gap: 6px; }
+.cardio-mins .chip { flex: 1; padding: 7px 0; text-align: center; font-size: 13px; }
+.cardio-note { min-height: 20px; margin: 16px 0 12px; text-align: center; font-size: 13.5px; color: var(--text-dim); }
+
+.cardio-done { text-align: center; }
+.cardio-done .sheet-msg { margin: 4px 0 16px; }
+.cardio-big { margin-top: 12px; font-size: 28px; font-weight: 800; }
+.cardio-week { margin-bottom: 16px; font-size: 14px; }
+.cardio-scene { position: relative; width: 216px; height: 168px; margin: 0 auto; }
+.cardio-scene .cm { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cs-rep { position: absolute; left: 50px; width: 100px; }
+.cs-rep .buddy-figure { width: 100px; height: 120px; }
+.cardio-scene.treadmill .cs-rep { top: 22px; }
+.cardio-scene .b-leg { fill: #56607a; }
+.cardio-scene.bike .b-leg { display: none; }
+.cardio-scene.bike .cs-rep { top: 8px; left: 44px; }
+.cardio-scene .b-dumbbell, .cardio-scene .b-shadow { display: none; }
+.cardio-scene .b-arm.r { transform: rotate(-62deg); }
+.cm-frame { fill: none; stroke: #8a94a6; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.cm-base { fill: none; stroke: #5b6475; stroke-width: 6; stroke-linecap: round; }
+.cm-dark { fill: #3a4150; }
+.cm-screen { fill: var(--accent); }
+.cm-hub { fill: #c3cad6; }
+.cm-belt { fill: none; stroke: #8a94a6; stroke-width: 3; stroke-dasharray: 9 7; animation: cm-belt .45s linear infinite; }
+.cm-tyre { fill: var(--surface-2); stroke: #3a4150; stroke-width: 6; }
+.cm-spoke { fill: none; stroke: #8a94a6; stroke-width: 2; }
+.cm-arm { fill: none; stroke: #c3cad6; stroke-width: 4; stroke-linecap: round; }
+.cm-pedal { fill: #8a94a6; }
+.cm-wheel { transform-origin: 128px 109px; animation: cm-spin 1.1s linear infinite; }
+.cm-crank { transform-origin: 90px 118px; animation: cm-spin 1.1s linear infinite; }
+/* Rep's pedalling legs (hidden when Rep is turned off) */
+.cm-leg { fill: none; stroke: #56607a; stroke-width: 8; stroke-linecap: round; transform-origin: 80px 95px; animation: cm-pedal .55s ease-in-out infinite alternate; }
+.cm-leg.far { stroke: #434c62; animation-delay: -.55s; }
+.cardio-scene:not(:has(.cs-rep)) .cm-leg { display: none; }
+html[data-theme="light"] .cm-dark { fill: #4a5264; }
+.buddy-figure.anim-cardio .b-leg.l { animation: b-step .5s ease-in-out infinite; }
+.buddy-figure.anim-cardio .b-leg.r { animation: b-step .5s ease-in-out infinite .25s; }
+.buddy-figure.anim-cardio .b-all { animation: b-walkbob .5s ease-in-out infinite; }
+@keyframes cm-belt { to { stroke-dashoffset: 16; } }
+@keyframes cm-pedal { from { transform: rotate(13deg); } to { transform: rotate(-17deg) scaleY(.86); } }
+@keyframes cm-spin { to { transform: rotate(360deg); } }
+
+.wk-summary { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.wk-chart { position: relative; display: flex; gap: 2px; margin-top: 14px; --plot: 130px; }
+.wk { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--text-dim); cursor: pointer; }
+.wk-plot { display: flex; align-items: flex-end; justify-content: center; height: var(--plot); border-bottom: 1px solid var(--border); }
+.wk-plot i { width: 22px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 50%, var(--surface)); }
+.wk.on .wk-plot i { background: var(--accent); }
+.wk-lbl { display: block; margin-top: 6px; font-size: 10px; white-space: nowrap; }
+.wk.on .wk-lbl { color: var(--text); font-weight: 700; }
+.wk-goal { position: absolute; left: 0; right: 0; top: calc(var(--plot) * (1 - var(--g))); border-top: 1.5px dashed var(--good); pointer-events: none; }
+.wk-head { margin-bottom: 10px; }
+.wk-head h2 { margin: 0; }
+.wk-key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.wk-key i { width: 16px; border-top: 2px dashed var(--good); }
+.wk-summary .chart-cur, .chart-summary .chart-cur { white-space: nowrap; }
+.cardio-gain { margin: 12px 0 0; text-align: center; font-size: 13.5px; }
+.cardio-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }

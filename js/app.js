@@ -1054,6 +1054,244 @@
   }
 
   // ==================================================================
+  //  CARDIO — treadmill and bike sessions. Kept apart from workouts: they
+  //  don't count as the day's workout or touch strength charts, the boss
+  //  or the ghost. js/cardio.js has the maths and drawings.
+  // ==================================================================
+  const cardioWeeks = (n) => Cardio.weeks(Store.getCardio(), { n, now: new Date(), weekKey });
+  const cardioMinutesThisWeek = () => cardioWeeks(1)[0].minutes;
+  const cardioOn = (date) => Cardio.sorted(Store.getCardio()).filter(c => c.date === date);
+  const fmtMins = (m) => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+  const cardioLevel = (c) => isNum(c.level) ? Cardio.MACHINES[c.machine].fmtLevel(c.level) : '';
+  // The session on this machine before this one (or before this date).
+  const cardioBefore = (c) => Cardio.last(Store.getCardio().filter(x => x.id !== c.id && x.machine === c.machine
+    && (x.date < c.date || (x.date === c.date && (!c.createdAt || x.createdAt < c.createdAt)))), c.machine);
+
+  const cardioRows = (date) => cardioOn(date).map(c => `
+    <button class="cardio-row" data-action="cardio-edit" data-id="${c.id}" aria-label="Edit ${Cardio.MACHINES[c.machine].name}, ${c.minutes} minutes">
+      ${Cardio.icon(c.machine)}
+      <span><b>${fmtMins(c.minutes)}${c.distance ? ` · ${c.distance} km` : ''}</b>
+        <span class="muted">${[Cardio.MACHINES[c.machine].name, cardioLevel(c), Cardio.speed(c) ? `${Cardio.speed(c)} km/h` : ''].filter(Boolean).join(' · ')}</span></span>
+      <span class="chev">›</span>
+    </button>`).join('');
+  const cardioButtons = (date) => `
+    <div class="cardio-btns">
+      ${Object.entries(Cardio.MACHINES).map(([k, m]) => `<button class="btn" data-action="cardio-log" data-machine="${k}" data-date="${date}">${Cardio.icon(k)} ${m.name}</button>`).join('')}
+    </div>`;
+
+  function cardioCard() {
+    const goal = Store.getSettings().cardioGoal, mins = cardioMinutesThisWeek(), hit = mins >= goal;
+    const today = ymdLocal(new Date());
+    return `
+      <div class="card cardio-card">
+        <div class="row cardio-head">
+          <div class="ring-wrap small ${hit ? 'complete' : ''}">${ring(mins / goal)}<div class="ring-center"><i class="heart">♥</i></div></div>
+          <div>
+            <h2>Cardio</h2>
+            <div class="muted"><b data-count="${mins}">${mins}</b> of ${goal} min this week${hit ? ' 🎉' : ''}</div>
+          </div>
+        </div>
+        ${cardioRows(today)}
+        ${cardioButtons(today)}
+      </div>`;
+  }
+
+  // History: what you did on a day, with room to add a forgotten session.
+  const cardioDay = (date) => `
+    <div class="card cardio-card">
+      <h2><i class="heart">♥</i> Cardio</h2>
+      ${cardioRows(date) || '<p class="muted" style="font-size:13px; margin:0">Nothing logged. Did you do some?</p>'}
+      ${cardioButtons(date)}
+    </div>`;
+
+  // Log or edit a session. Time and incline start from last time. Distance
+  // only shows last time's as a hint (− or + fills it in), so a number you
+  // didn't read off the machine is never saved by accident.
+  function openCardio({ id, machine, date }) {
+    const old = id && Store.getCardio().find(c => c.id === id);
+    if (id && !old) return;
+    const s = old ? { ...old } : { machine, date, distance: null };
+    let prev, minutesTouched = !!old, saved = false;
+    const M = () => Cardio.MACHINES[s.machine];
+    const repFigure = () => buddySettings().enabled ? Buddy.figure({ anim: 'cardio', mood: 'happy' }) : '';
+    function fill() {
+      prev = cardioBefore(s);
+      if (old) return;
+      s.level = prev ? prev.level : null;
+      if (!minutesTouched) s.minutes = prev ? prev.minutes : M().minutes;
+    }
+    fill();
+    const FIELDS = {
+      minutes: { label: 'Time', unit: 'min', step: 1, max: 600, mode: 'numeric', hint: () => '' },
+      distance: { label: 'Distance', note: 'optional', unit: 'km', step: 0.1, max: 500, mode: 'decimal', hint: () => prev && prev.distance || '' },
+      level: { label: () => M().level, unit: () => s.machine === 'treadmill' ? '%' : '', step: () => M().step, max: () => M().max, mode: 'decimal', hint: () => '' },
+    };
+    const val = (v) => typeof v === 'function' ? v() : v;
+    const field = (k) => {
+      const f = FIELDS[k], label = val(f.label);
+      return `
+        <div class="cardio-field">
+          <span class="cf-label">${label}${f.note ? `<small>${f.note}</small>` : ''}</span>
+          <div class="stepper">
+            <button class="step" data-step="-1" data-k="${k}" aria-label="Less ${label.toLowerCase()}">−</button>
+            <label><input type="number" inputmode="${f.mode}" step="any" min="0" max="${val(f.max)}" data-k="${k}" value="${s[k] ?? ''}" placeholder="${val(f.hint) || '–'}" aria-label="${label}"><span>${val(f.unit)}</span></label>
+            <button class="step" data-step="1" data-k="${k}" aria-label="More ${label.toLowerCase()}">+</button>
+          </div>
+        </div>`;
+    };
+    const form = () => `
+      <div class="seg-group" style="margin:0 0 14px">
+        ${Object.entries(Cardio.MACHINES).map(([k, m]) => `<button class="seg ${k === s.machine ? 'on' : ''}" data-machine="${k}" aria-pressed="${k === s.machine}">${m.name}</button>`).join('')}
+      </div>
+      ${field('minutes')}
+      <div class="chips cardio-mins">${[20, 25, 30, 35, 40].map(m => `<button class="chip" data-mins="${m}" aria-label="${m} minutes">${m}</button>`).join('')}</div>
+      ${field('distance')}
+      ${field('level')}
+      <p class="cardio-note" aria-live="polite"></p>
+      <button class="btn primary block" data-save>${old ? 'Save changes' : 'Save'}</button>
+      ${old ? '<button class="btn danger ghost block" style="margin-top:10px" data-delete>Delete</button>' : ''}`;
+    const done = (c) => {
+      const cmp = Cardio.compare(c, prev), goal = Store.getSettings().cardioGoal;
+      const mins = cardioWeeks(1)[0], inWeek = weekKey(new Date(c.date + 'T00:00:00')) === mins.key;
+      const line = !cmp ? '' : cmp.faster ? `${cmp.speed} km/h, faster than last time! ▲`
+        : cmp.harder ? `${cmp.speed} km/h on a ${c.machine === 'treadmill' ? 'steeper incline' : 'harder level'}. Strong!` : `${cmp.speed} km/h on average`;
+      return `
+        <div class="cardio-done">
+          ${Cardio.scene(c.machine, repFigure())}
+          <div class="cardio-big">${fmtMins(c.minutes)}${c.distance ? ` · ${c.distance} km` : ''}</div>
+          <p class="sheet-msg">${line || 'Nice work. Your heart says thanks!'}</p>
+          ${inWeek ? `<div class="cardio-week"><span class="row spread"><b>This week</b><span class="muted">${mins.minutes} of ${goal} min</span></span>
+            <span class="goal-bar"><i style="width:${clamp(mins.minutes / goal * 100, 3, 100).toFixed(0)}%"></i></span></div>` : ''}
+          <button class="btn primary block" data-close>Done</button>
+        </div>`;
+    };
+
+    UI.sheet({
+      title: old ? 'Edit cardio' : 'Log cardio',
+      html: `${date && date !== ymdLocal(new Date()) || old ? `<p class="muted cardio-date">${fmtDate(s.date)}</p>` : ''}<div class="cardio-form">${form()}</div>`,
+      onMount(el, api) {
+        const box = el.querySelector('.cardio-form');
+        const ok = () => s.minutes >= 1 && s.minutes <= 600;
+        function refresh() {
+          const cmp = ok() && Cardio.compare(s, prev);
+          box.querySelector('.cardio-note').textContent = !ok() ? 'Set a time between 1 and 600 minutes.'
+            : !cmp ? 'Add the distance to see your average speed.'
+            : `${cmp.speed} km/h average${cmp.last ? ` · last time ${cmp.last}${isNum(prev.level) ? ` at ${cardioLevel(prev)}` : ''}` : ''}`;
+          box.querySelector('[data-save]').disabled = !ok();
+          box.querySelectorAll('[data-mins]').forEach(c => c.classList.toggle('sel', +c.dataset.mins === s.minutes));
+        }
+        function set(k, v) {
+          s[k] = v == null || Number.isNaN(v) ? null : Math.round(clamp(v, 0, val(FIELDS[k].max)) * 100) / 100;
+          if (k === 'minutes') { minutesTouched = true; if (s[k] != null) s[k] = Math.round(s[k]); }
+        }
+        function step(k, dir) {
+          const f = FIELDS[k], hint = Number(val(f.hint));
+          set(k, !isNum(s[k]) && hint > 0 ? hint : (s[k] || 0) + dir * val(f.step));
+          box.querySelector(`input[data-k="${k}"]`).value = s[k];
+          buzz(8); refresh();
+        }
+        const paint = () => { box.innerHTML = form(); refresh(); };
+
+        box.addEventListener('input', (e) => { const k = e.target.dataset.k; if (k) { set(k, parseFloat(e.target.value)); refresh(); } });
+        // Show what will really be saved (rounded, or capped) on leaving a field.
+        box.addEventListener('change', (e) => { const k = e.target.dataset.k; if (k) e.target.value = s[k] ?? ''; });
+
+        // − and + repeat while held. Keyboard presses arrive as clicks only.
+        let hold = null;
+        const stop = () => { clearTimeout(hold); clearInterval(hold); hold = null; };
+        box.addEventListener('pointerdown', (e) => {
+          const b = e.target.closest('[data-step]');
+          if (!b) return;
+          step(b.dataset.k, +b.dataset.step);
+          stop();
+          hold = setTimeout(() => { hold = setInterval(() => step(b.dataset.k, +b.dataset.step), 80); }, 400);
+        });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => box.addEventListener(t, stop));
+
+        box.addEventListener('click', (e) => {
+          const b = e.target.closest('button');
+          if (!b) return;
+          if (b.dataset.step) { if (e.detail === 0) step(b.dataset.k, +b.dataset.step); }
+          else if (b.dataset.mins) { set('minutes', +b.dataset.mins); box.querySelector('input[data-k="minutes"]').value = s.minutes; buzz(8); refresh(); }
+          else if (b.dataset.machine) {
+            if (b.dataset.machine === s.machine) return;
+            s.machine = b.dataset.machine;
+            s.level = null;                        // an incline means nothing on a bike
+            if (!old) s.distance = null;
+            fill(); paint(); buzz(8);
+          } else if (b.hasAttribute('data-close')) api.close();
+          else if (b.hasAttribute('data-delete')) {
+            Store.deleteCardio(old.id);
+            api.close(); render();
+            undoToast('Cardio deleted', () => Store.saveCardio(old));
+          } else if (b.hasAttribute('data-save') && !saved) {
+            if (!ok()) return;
+            saved = true;
+            const goal = Store.getSettings().cardioGoal, before = cardioMinutesThisWeek();
+            const c = Store.saveCardio({ ...s, distance: s.distance || null });
+            render();
+            if (old) { api.close(); UI.toast('Cardio updated'); return; }
+            el.querySelector('.sheet-title').textContent = 'Cardio done!';
+            el.querySelector('.cardio-date')?.remove();
+            box.innerHTML = done(c);
+            box.querySelector('[data-close]').focus({ preventScroll: true });
+            if (before < goal && cardioMinutesThisWeek() >= goal) { confetti(); buzz([0, 60, 40, 60, 40, 140]); } else buzz(30);
+          }
+        });
+        refresh();
+      },
+    });
+  }
+
+  // ---- Progress → Cardio ----
+  function cardioProgress() {
+    const all = Store.getCardio(), goal = Store.getSettings().cardioGoal, t = Cardio.totals(all);
+    const weeks = cardioWeeks(8), top = Math.max(goal, ...weeks.map(w => w.minutes)) * 1.12;
+    const sel = weeks[cardioWeek] ? cardioWeek : weeks.length - 1, w = weeks[sel];
+    const bars = weeks.map((x, i) => `
+      <button class="wk ${i === sel ? 'on' : ''}" data-action="cardio-week" data-i="${i}" aria-pressed="${i === sel}"
+              aria-label="Week of ${shortDate(x.key)}: ${x.minutes} minutes">
+        <span class="wk-plot"><i style="height:${(x.minutes / top * 100).toFixed(1)}%"></i></span>
+        <span class="wk-lbl">${shortDate(x.key)}</span>
+      </button>`).join('');
+
+    const machines = Object.keys(Cardio.MACHINES).filter(m => all.some(c => c.machine === m && Cardio.speed(c)));
+    if (!machines.includes(cardioMachine)) {
+      const latest = Cardio.sorted(all).filter(c => Cardio.speed(c)).pop();
+      cardioMachine = latest ? latest.machine : null;
+    }
+    const runs = Cardio.sorted(all).filter(c => c.machine === cardioMachine && Cardio.speed(c)).slice(-30);
+    const now = runs[runs.length - 1];
+    // Speed only compares fairly at the same incline or level.
+    const same = now ? runs.filter(c => (c.level ?? null) === (now.level ?? null)) : [];
+    const from = same[0], gain = same.length > 1 ? Math.round((Cardio.speed(now) - Cardio.speed(from)) * 10) / 10 : 0;
+
+    return `
+      <div class="card">
+        <div class="row spread wk-head"><h2>Minutes per week</h2><span class="wk-key"><i></i>Goal ${goal}</span></div>
+        <div class="wk-summary"><span class="chart-cur">${w.minutes}<small class="unit"> min</small></span>
+          <span class="muted">${sel === weeks.length - 1 ? 'This week' : `Week of ${shortDate(w.key)}`} · ${w.sessions} session${w.sessions === 1 ? '' : 's'}${w.km ? ` · ${w.km} km` : ''}</span></div>
+        <div class="wk-chart"><div class="wk-goal" style="--g:${(goal / top).toFixed(4)}"></div>${bars}</div>
+      </div>
+      <div class="card">
+        <h2>Average speed</h2>
+        ${!now ? '<p class="muted" style="font-size:13px; margin:0">Add the distance when you log a session and your speed shows up here.</p>' : `
+          ${machines.length > 1 ? `<div class="seg-group" style="margin:0">${machines.map(m => `<button class="seg ${m === cardioMachine ? 'on' : ''}" data-action="cardio-machine" data-machine="${m}">${Cardio.MACHINES[m].name}</button>`).join('')}</div>` : ''}
+          <div class="chart-summary"><span class="chart-cur">${Cardio.speed(now)}<small class="unit"> km/h</small></span><span class="muted">${[shortDate(now.date), cardioLevel(now)].filter(Boolean).join(' · ')}</span></div>
+          ${lineChartSVG(runs.map(c => ({ label: shortDate(c.date), value: Cardio.speed(c), unit: ' km/h', tip: [shortDate(c.date), cardioLevel(c), `${c.minutes} min`].filter(Boolean).join(' · ') })))}
+          ${gain ? `<p class="cardio-gain">${cardioLevel(now) ? `At ${cardioLevel(now)}` : 'Since your first one'}: <b>${Cardio.speed(from)} → ${Cardio.speed(now)} km/h</b>${gain > 0 ? ' 🎉' : ''}</p>` : ''}
+          ${runs.length > 1 ? '<p class="muted center chart-hint">Touch and drag the chart to see each session.</p>' : ''}`}
+      </div>
+      <div class="card">
+        <h2>All time</h2>
+        <div class="cardio-totals">
+          ${[[fmtMins(t.minutes), 'total time'], [`${t.km} km`, 'distance'], [t.sessions, t.sessions === 1 ? 'session' : 'sessions'], [fmtMins(t.longest), 'longest session']]
+            .map(([n, l]) => `<div class="stat"><div class="stat-num">${n}</div><div class="stat-lbl">${l}</div></div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  // ==================================================================
   //  WRAPPED — js/wrapped.js has the numbers and the cards; this is the
   //  full-screen story viewer and the ways into it.
   // ==================================================================
@@ -1208,7 +1446,7 @@
       const todayStr = ymdLocal(new Date());
       const todayDone = finishedWorkouts().find(w => w.date === todayStr && w.exercises.length);
       if (todayDone) {
-        return dashboardCard() + bossCard() + muscleCard() + `
+        return dashboardCard() + cardioCard() + bossCard() + muscleCard() + `
           <div class="card">
             <div class="row spread">
               <div>
@@ -1239,6 +1477,7 @@
           ${finishedWorkouts().length ? '<button class="btn block suggest-btn" data-action="suggest-workout">✨ What should I train today?</button>' : ''}
           <button class="btn primary block" style="margin-top:12px" data-action="start-workout">${routines.length ? 'Start empty workout' : 'Start a workout'}</button>
         </div>
+        ${cardioCard()}
         ${bossCard()}
         ${muscleCard()}`;
     }
@@ -1259,6 +1498,7 @@
         ${addExerciseButton()}
       </div>
       <button class="btn danger ghost block" data-action="discard-workout" style="margin-bottom:14px">Discard workout</button>
+      ${cardioCard()}
       ${muscleCard()}`;
   }
 
@@ -1297,6 +1537,9 @@
     const byDate = {};
     for (const w of done) (byDate[w.date] ||= []).push(w);
 
+    const cardioDates = {};
+    for (const c of Store.getCardio()) cardioDates[c.date] = (cardioDates[c.date] || 0) + c.minutes;
+
     // First time in: land on the current month.
     if (calYear == null) { const t = new Date(); calYear = t.getFullYear(); calMonth = t.getMonth(); }
 
@@ -1323,7 +1566,7 @@
         ? `<span class="cal-dots">${muscles.slice(0, 4).map(m => `<i style="background:${muscleColor(m)}"></i>`).join('')}</span>` : '';
       cells.push(
         `<button class="${cls.join(' ')}" data-action="select-day" data-date="${ds}">
-           <span class="cal-num">${d}</span>${dots}
+           <span class="cal-num">${d}</span>${cardioDates[ds] ? '<i class="cal-heart" role="img" aria-label="Cardio">♥</i>' : ''}${dots}
          </button>`);
     }
 
@@ -1332,7 +1575,7 @@
         <button class="seg ${calMode === 'month' ? 'on' : ''}" data-action="cal-mode" data-mode="month">Month</button>
         <button class="seg ${calMode === 'year' ? 'on' : ''}" data-action="cal-mode" data-mode="year">Year</button>
       </div>`;
-    if (calMode === 'year') return modeToggle + yearView(byDate);
+    if (calMode === 'year') return modeToggle + yearView(byDate, cardioDates);
 
     const calendar = `
       ${modeToggle}
@@ -1382,10 +1625,11 @@
                  <p class="muted" style="margin-top:0">No workout logged on ${fmtDate(selectedDate)}.</p>
                  <button class="btn primary block" data-action="add-on-day" data-date="${selectedDate}">+ Add a workout for this day</button>
                </div>`);
-    } else if (!done.length) {
+      if (selectedDate <= todayStr) detail += cardioDay(selectedDate);
+    } else if (!done.length && !Store.getCardio().length) {
       detail = `<div class="empty"><div class="big">📅</div><p>No finished workouts yet.<br/>Log one in the Today tab.</p></div>`;
     } else {
-      detail = `<p class="muted center" style="font-size:13px">Tap a highlighted day to see its workout.</p>`;
+      detail = `<p class="muted center" style="font-size:13px">Tap a day to see what you did.${Object.keys(cardioDates).length ? ' <i class="heart">♥</i> marks cardio.' : ''}</p>`;
     }
 
     return calendar + detail;
@@ -1393,7 +1637,8 @@
 
   // Year at a glance: 12 mini months, each day shaded by how many sets
   // were logged. Tap a month to open it.
-  function yearView(byDate) {
+  function yearView(byDate, cardioDates) {
+    const cardioMins = Object.entries(cardioDates).reduce((n, [d, m]) => n + (+d.slice(0, 4) === calYear ? m : 0), 0);
     const setsOn = (ds) => (byDate[ds] || []).reduce((n, w) => n + w.exercises.reduce((k, ex) => k + ex.sets.length, 0), 0);
     const level = (n) => !n ? 0 : n <= 8 ? 1 : n <= 14 ? 2 : n <= 20 ? 3 : 4;
     const todayStr = ymdLocal(new Date());
@@ -1423,7 +1668,7 @@
           <strong>${calYear}</strong>
           <button class="icon big" data-action="cal-next" aria-label="Next year">›</button>
         </div>
-        <div class="yr-summary"><span><b data-count="${workouts}">${workouts}</b> workouts</span><span><b data-count="${sets}">${sets}</b> sets</span></div>
+        <div class="yr-summary"><span><b data-count="${workouts}">${workouts}</b> workouts</span><span><b data-count="${sets}">${sets}</b> sets</span>${cardioMins ? `<span><b data-count="${cardioMins}">${cardioMins}</b> cardio min</span>` : ''}</div>
         <div class="yr-months">${months}</div>
         ${yearCount(calYear) >= WRAPPED_MIN ? `<button class="btn block wrapped-open" data-action="open-wrapped" data-year="${calYear}">🎁 Your ${calYear} Wrapped</button>` : ''}
         <div class="yr-legend">Less <i class="yr-cell lv0"></i><i class="yr-cell lv1"></i><i class="yr-cell lv2"></i><i class="yr-cell lv3"></i><i class="yr-cell lv4"></i> More</div>
@@ -1530,14 +1775,16 @@
       ? `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="5" class="chart-dot pr"/>`
       : `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="3.5" class="chart-dot"/>`).join('');
     const step = Math.max(1, Math.ceil(points.length / 5));
-    const xlabels = points.map((p, i) => (i % step === 0 || i === points.length - 1)
+    // The last point is always labelled, so skip one that would touch it.
+    const lastI = points.length - 1;
+    const xlabels = points.map((p, i) => (i === lastI || (i % step === 0 && X(lastI) - X(i) > 34))
       ? `<text x="${X(i).toFixed(1)}" y="${H - 8}" class="chart-xlabel" text-anchor="middle">${esc(p.label)}</text>` : '').join('');
     const scrub = `<g class="chart-scrub" visibility="hidden">
         <line x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" class="chart-scrub-line"/>
         <circle r="6" class="chart-scrub-dot"/>
       </g>`;
 
-    chartGeo = { W, points, xs: points.map((p, i) => X(i)), ys: points.map(p => Y(p.value)), isPR, showE1rm };
+    chartGeo = { W, points, xs: points.map((p, i) => X(i)), ys: points.map(p => Y(p.value)), isPR, markPRs, showE1rm };
     return `<div class="chart-wrap">
         <svg viewBox="0 0 ${W} ${H}" class="chart" preserveAspectRatio="xMidYMid meet">${grid}${goalLine}${area}${eLine}${line}${dots}${xlabels}${scrub}</svg>
         <div class="chart-tip" hidden></div>
@@ -1561,8 +1808,8 @@
     g.querySelector('circle').setAttribute('cy', chartGeo.ys[i]);
     const tip = wrap.querySelector('.chart-tip');
     tip.hidden = false;
-    tip.innerHTML = `<div class="chart-tip-val">${p.value}${chartGeo.isPR[i] && progressMetric !== 'bodyweight' ? ' 🏆' : ''}</div>
-      <div class="chart-tip-lbl">${esc(p.label)}${chartGeo.showE1rm && p.e1rm ? ` · 1RM ≈ ${p.e1rm}` : ''}</div>`;
+    tip.innerHTML = `<div class="chart-tip-val">${p.value}${p.unit || ''}${chartGeo.isPR[i] && chartGeo.markPRs ? ' 🏆' : ''}</div>
+      <div class="chart-tip-lbl">${esc(p.tip || p.label)}${chartGeo.showE1rm && p.e1rm ? ` · 1RM ≈ ${p.e1rm}` : ''}</div>`;
     const px = chartGeo.xs[i] / chartGeo.W * rect.width;
     tip.style.left = `${Math.max(0, Math.min(rect.width - tip.offsetWidth, px - tip.offsetWidth / 2))}px`;
     if (scrubChart.last !== i) { scrubChart.last = i; buzz(5); }
@@ -1863,7 +2110,16 @@
     }).map(([name, g]) => ({ name, target: g.target }));
   }
 
+  // Two halves once there is cardio to show: lifting and cardio.
   function progressView() {
+    if (!Store.getCardio().length) return strengthProgress();
+    const tab = progressTab || (finishedWorkouts().length ? 'strength' : 'cardio');
+    return `
+      <div class="seg-group cal-mode">
+        ${[['strength', 'Strength'], ['cardio', 'Cardio']].map(([k, l]) => `<button class="seg ${k === tab ? 'on' : ''}" data-action="progress-tab" data-tab="${k}">${l}</button>`).join('')}
+      </div>` + (tab === 'cardio' ? cardioProgress() : strengthProgress());
+  }
+  function strengthProgress() {
     const done = finishedWorkouts();
     if (!done.length) {
       return `<div class="empty"><div class="big">📈</div><p>Finish some workouts to see progress.</p></div>`;
@@ -2100,6 +2356,16 @@
       </div>
 
       <div class="card">
+        <h2>Cardio goal</h2>
+        <p class="muted" style="font-size:13px; margin-top:0">Minutes per week. 150 is the usual health advice for moderate cardio, like a brisk incline walk.</p>
+        <div class="row" style="justify-content:center; gap:18px">
+          <button class="btn stepper" data-action="cardio-goal" data-d="-1" aria-label="Lower cardio goal">−</button>
+          <div class="center"><div style="font-size:32px; font-weight:800">${st.cardioGoal}</div><div class="muted" style="font-size:12px">min per week</div></div>
+          <button class="btn stepper" data-action="cardio-goal" data-d="1" aria-label="Raise cardio goal">+</button>
+        </div>
+      </div>
+
+      <div class="card">
         <h2>Routines</h2>
         ${Store.getRoutines().length ? Store.getRoutines().map(r => `
           <div class="ex-row">
@@ -2159,6 +2425,9 @@
   let selectedDate = null;         // YYYY-MM-DD tapped in the calendar (null = none)
   let calMode = 'month';           // History: 'month' calendar or 'year' overview
   let progressMetric = 'bodyweight'; // metric charted in Progress
+  let progressTab = null;          // strength | cardio (null = whichever has data)
+  let cardioWeek = null;           // Cardio: bar tapped in the weekly chart (null = this week)
+  let cardioMachine = null;        // Cardio: machine shown in the speed chart
   let progressGran = 'day';        // Day | Week | Month bucketing
   let pickerMuscle = 'All';        // exercise picker: active muscle filter
   let pickerSearch = '';           // exercise picker: search text
@@ -2472,6 +2741,12 @@
       // ---- Progress ----
       // These update in place (toggle classes + rebuild only the chart region),
       // so the horizontal chip rows never rebuild and keep their scroll position.
+      case 'progress-tab': progressTab = el.dataset.tab; cardioWeek = null; buzz(8); render(); window.scrollTo(0, 0); break;
+      case 'cardio-week': cardioWeek = +el.dataset.i; buzz(8); render(); break;
+      case 'cardio-machine': cardioMachine = el.dataset.machine; render(); break;
+      case 'cardio-log': openCardio({ machine: el.dataset.machine, date: el.dataset.date }); break;
+      case 'cardio-edit': openCardio({ id: el.dataset.id }); break;
+      case 'cardio-goal': Store.setSetting('cardioGoal', clamp(Store.getSettings().cardioGoal + el.dataset.d * 10, 30, 600)); render(); break;
       case 'progress-metric': progressMetric = el.dataset.metric; buzz(15); render();
         if (el.dataset.top) window.scrollTo({ top: 0, behavior: 'smooth' });
         break;
@@ -2531,7 +2806,7 @@
       case 'reset':
         UI.confirm({
           title: 'Erase all data?',
-          message: 'This removes every workout, exercise and setting on this device. Export a backup first if you might want them back.',
+          message: 'This removes every workout, cardio session, exercise and setting on this device. Export a backup first if you might want them back.',
           confirmLabel: 'Erase everything', danger: true,
         }).then(ok => {
           if (!ok) return;
@@ -2978,7 +3253,7 @@
   // is over a week old (or never). "Later" hides it for 3 days.
   function backupBanner() {
     const st = Store.getSettings();
-    if (finishedWorkouts().length < 3) return '';
+    if (finishedWorkouts().length + Store.getCardio().length < 3) return '';
     if (st.lastExportAt && Date.now() - st.lastExportAt < 7 * 86400e3) return '';
     if (st.backupSnoozeUntil && Date.now() < st.backupSnoozeUntil) return '';
     return `
@@ -3083,11 +3358,23 @@
       const mins = Math.floor((Date.now() - (active.startedAt || active.createdAt)) / 60000);
       return mins > 0 && mins < 240 ? `Back at it — ${mins} min in. You’ve got this! 💪` : 'Back at it! You’ve got this 💪';
     }
+    const cardio = Store.getCardio(), lastCardio = Cardio.sorted(cardio).pop();
+    if (!finishedWorkouts().length && cardio.length) return timeLine;
     if (!finishedWorkouts().length) return 'Hi! I’m Rep, your workout buddy. Let’s log your first one!';
     const ideas = [];
-    const days = daysSinceLastWorkout();
+    const days = daysSinceLastWorkout(), cardioDays = lastCardio ? daysBetween(lastCardio.date, ymdLocal(new Date())) : Infinity;
+    if (cardio.length) {
+      const left = Store.getSettings().cardioGoal - cardioMinutesThisWeek();
+      if (left <= 0) ideas.push('Cardio goal for the week: done! 🚴');
+      else if (left <= 40) ideas.push(`${left} more cardio minutes to hit this week’s goal. One session does it!`);
+    }
     const goal = Store.getSettings().weeklyGoal, week = workoutsThisWeek();
     if (days === 0) ideas.push('Already trained today — legend! 🏆', 'Today’s done. Eat well, sleep well.');
+    // Cardio days aren't rest days, so Rep doesn't miss you after one.
+    else if (cardioDays < days) {
+      if (cardioDays === 0) ideas.push('Cardio done today! Your heart says thanks ❤️');
+      else if (days >= 2) ideas.push(`${days} days since you lifted. Your muscles are fully charged ⚡`);
+    }
     else if (days >= 4) ideas.push(`It’s been ${days} days… I missed you! 🥺`);
     else if (days >= 2) ideas.push(`${days} rest days — you’re fully charged ⚡`);
     const gift = wrappedSeason();
@@ -3143,6 +3430,7 @@
         } else {
           add('start-workout', '[data-action="start-workout"]', 'Press this to start logging a workout 💪');
           add('wrapped', '.wrapped-card', 'Your year is wrapped up in here. Tap to open it! 🎁');
+          add('cardio', '.cardio-btns', 'Treadmill or bike today? Log it here. It only takes a few seconds 🚴');
           add('suggest', '.suggest-btn', 'Can’t decide? I’ll pick your most rested muscles and build the workout ✨');
           add('rest-map', '[data-action="body-mode"][data-mode="rest"]', 'See which muscles are rested and which need more time.');
           add('boss', '.boss-card', 'This week’s boss! Train to bring its health down ⚔️');
@@ -3162,6 +3450,7 @@
         add('add-past', '[data-action="add-on-day"]', 'Forgot to log? Add a workout for any day here.');
         break;
       case 'progress':
+        add('cardio-progress', '[data-action="progress-tab"][data-tab="cardio"]:not(.on)', 'Your cardio has its own charts. Tap to see them ❤️');
         add('goal', '.goal-set', 'Pick a weight to aim for and I’ll guess when we get there 🎯');
         add('granularity', '[data-action="progress-gran"]:not(.on)', 'Switch to Week or Month to see the bigger picture.');
         add('metric-picker', '.metric-picker', 'Tap here to chart any exercise — search it or filter by muscle.');

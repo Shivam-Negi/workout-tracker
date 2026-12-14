@@ -27,6 +27,9 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   a lighter day or a different rep range, ready to tap
 - Wrapped: your year in story cards, each shareable as an image. On Today
   in December and January, and any time from History → Year
+- Cardio: a quick log for treadmill and bike (time, distance, incline or
+  level), with a weekly minutes goal, its own charts and a heart on the
+  calendar. Kept apart from strength workouts
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
@@ -69,6 +72,7 @@ js/game.js           weekly boss and ghost race: the maths and drawings (no DOM)
 js/journey.js        lifting journey: milestones and the map drawing (no DOM)
 js/coach.js          what to train next, worked out from your log (no DOM)
 js/wrapped.js        the year's numbers and story cards, drawn as SVG
+js/cardio.js         cardio maths and the machine drawings (no DOM)
 js/app.js            UI + features
 manifest.json        PWA manifest (installability)
 service-worker.js    offline caching

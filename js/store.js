@@ -20,6 +20,7 @@ const Store = (() => {
     exercises: 'wt.exercises', // array of exercise template names
     settings: 'wt.settings',   // app preferences (e.g. weekly goal)
     routines: 'wt.routines',   // saved workout plans to start from
+    cardio: 'wt.cardio',       // cardio sessions (see js/cardio.js)
   };
 
   // --- low-level read/write helpers ---
@@ -256,8 +257,23 @@ const Store = (() => {
       .map(([name, g]) => [name, { ...g, target: conv(g.target), start: conv(g.start) }])));
   }
 
+  // ---- Cardio ----
+  // Kept apart from workouts, so strength charts and games never see it.
+  function getCardio() { return read(KEYS.cardio, []); }
+  // Add a session, or replace the one with the same id.
+  function saveCardio(session) {
+    const list = getCardio();
+    const c = { ...session, id: session.id || uid(), createdAt: session.createdAt || Date.now() };
+    const i = list.findIndex(x => x.id === c.id);
+    if (i >= 0) list[i] = c; else list.push(c);
+    write(KEYS.cardio, list);
+    return c;
+  }
+  function deleteCardio(id) { write(KEYS.cardio, getCardio().filter(c => c.id !== id)); }
+
   // ---- Settings ----
-  const DEFAULT_SETTINGS = { weeklyGoal: 4, theme: 'dark' }; // weeklyGoal = target workouts per week
+  // weeklyGoal = workouts per week, cardioGoal = cardio minutes per week
+  const DEFAULT_SETTINGS = { weeklyGoal: 4, cardioGoal: 150, theme: 'dark' };
   function getSettings() {
     return { ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) };
   }
@@ -277,6 +293,7 @@ const Store = (() => {
       exercises: getExercises(),
       workouts: getWorkouts(),
       routines: getRoutines(),
+      cardio: getCardio(),
       settings: getSettings(),
     }, null, 2);
   }
@@ -286,6 +303,7 @@ const Store = (() => {
     write(KEYS.workouts, data.workouts);
     if (Array.isArray(data.exercises)) write(KEYS.exercises, data.exercises);
     if (Array.isArray(data.routines)) write(KEYS.routines, data.routines);
+    if (Array.isArray(data.cardio)) write(KEYS.cardio, data.cardio); // backups from before cardio leave it alone
     if (data.settings && typeof data.settings === 'object') write(KEYS.settings, data.settings);
   }
   // Erase only this app's keys (not anything else on the origin).
@@ -298,6 +316,7 @@ const Store = (() => {
     getWorkouts, getWorkout, upsertWorkout, deleteWorkout,
     getActiveWorkout, startWorkout, startWorkoutOn, duplicateWorkout, lastBodyweight,
     getRoutines, setRoutines, saveRoutineFrom, renameRoutine, deleteRoutine, startFromRoutine,
+    getCardio, saveCardio, deleteCardio,
     getSettings, setSetting, convertWeights,
     exportAll, importAll, clearAll,
     uid,
