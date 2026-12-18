@@ -344,6 +344,36 @@
     <button class="easy-day ${w.easy ? 'on' : ''}" data-action="easy-day" aria-pressed="${!!w.easy}">
       <span class="ed-knob"></span><span><b>Easy day</b><small>${w.easy ? 'Lighter numbers, and next time compares with your last normal day' : 'Taking it lighter today? Turn this on'}</small></span>
     </button>`;
+  // ---------- Time per exercise ----------
+  // Ticking a set in a live workout notes the time on it (set.at), whether
+  // or not detailed tracking is on, so the history is there if you turn it
+  // on later. Nothing to start or stop. Sets logged afterwards have no time.
+  function stampSet(workout, set) {
+    if (workout.done) return;
+    if (set.done) set.at = Date.now(); else delete set.at;
+  }
+  const GAP_MAX = 15 * 60e3; // longer than this, you were away, not resting
+  // { ms on the exercise, rest: average ms between sets, n: timed sets }, or null.
+  function exTiming(w, ex) {
+    const at = ex.sets.map(s => s.at).filter(isNum).sort((a, b) => a - b);
+    if (!at.length) return null;
+    const gaps = at.slice(1).map((t, i) => t - at[i]).filter(g => g >= 5e3 && g <= GAP_MAX);
+    const rest = gaps.length ? gaps.reduce((a, g) => a + g, 0) / gaps.length : null;
+    // It started when you ticked the set before it (any exercise), or when
+    // the workout started. Without one nearby, allow one rest for the first set.
+    const before = w.exercises.flatMap(e => e.sets.map(s => s.at)).filter(t => isNum(t) && t < at[0]);
+    const start = Math.max(before.length ? Math.max(...before) : (w.startedAt || 0), at[0] - (rest || 3 * 60e3));
+    const ms = at[at.length - 1] - Math.min(start, at[0]);
+    return { ms, rest, n: at.length };
+  }
+  // 150000 → "2:30"
+  const fmtRest = (ms) => { const t = Math.round(ms / 15e3) * 15; return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+  const timingText = (t) => [t.ms >= 60e3 ? fmtMinutes(t.ms) : '', t.rest ? `rests about ${fmtRest(t.rest)}` : ''].filter(Boolean).join(' · ');
+  // On the "Last" line: how long you rested between sets last time.
+  function lastRest(last) {
+    const t = detailOn() && exTiming(last.w, last.ex);
+    return t && t.rest ? ` · rested ${fmtRest(t.rest)}` : '';
+  }
   // 1 → "1st", 2 → "2nd", 12 → "12th"
   const ordinal = (n) => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   // What detailed tracking knows about one exercise in one workout, as
@@ -351,7 +381,8 @@
   function sessionBits(w, i) {
     const ex = w.exercises[i];
     if (!ex) return [];
-    return [w.exercises.length > 1 ? `${ordinal(i + 1)} of ${w.exercises.length}` : '', isEasy(ex) ? 'easy' : ''].filter(Boolean);
+    const t = exTiming(w, ex);
+    return [w.exercises.length > 1 ? `${ordinal(i + 1)} of ${w.exercises.length}` : '', isEasy(ex) ? 'easy' : '', t ? timingText(t) : ''].filter(Boolean);
   }
   // How much of an exercise you've logged: weight × reps, or just reps
   // when there's no weight. Compared over the same number of sets.
@@ -368,6 +399,8 @@
     if (!logged.length || workDone(logged, logged.length) >= workDone(last.sets, logged.length)) return [];
     const out = [];
     if (exIndex + 1 > last.pos) out.push(`you did it ${ordinal(exIndex + 1)} instead of ${ordinal(last.pos)}`);
+    const now = exTiming(workout, ex), then = exTiming(last.w, last.ex);
+    if (now && then && now.rest && then.rest && now.rest < then.rest * 0.75) out.push(`you rested about ${fmtRest(now.rest)} between sets, not ${fmtRest(then.rest)}`);
     return out;
   }
   // History: the same details, read-only.
@@ -383,7 +416,9 @@
     const order = last && last.pos !== pos ? `${ordinal(pos)} today · ${ordinal(last.pos)} last time`
       : last ? `${ordinal(pos)}, same as last time` : n > 1 ? `${ordinal(pos)} today` : '';
     const why = lowerReasons(workout, ex, exIndex, last);
-    const bits = [order ? `<span class="ex-tag ${last && pos > last.pos ? 'later' : ''}">🔢 ${order}</span>` : '', `<button class="ex-tag easy-chip ${ex.easy ? 'on' : ''}" data-action="toggle-easy" data-ex="${exIndex}" aria-pressed="${!!ex.easy}">🌿 ${ex.easy ? 'Easy' : 'Normal'}</button>`];
+    const t = exTiming(workout, ex), tt = t && timingText(t);
+    const bits = [order ? `<span class="ex-tag ${last && pos > last.pos ? 'later' : ''}">🔢 ${order}</span>` : '', `<button class="ex-tag easy-chip ${ex.easy ? 'on' : ''}" data-action="toggle-easy" data-ex="${exIndex}" aria-pressed="${!!ex.easy}">🌿 ${ex.easy ? 'Easy' : 'Normal'}</button>`,
+      tt ? `<span class="ex-tag">⏱ ${tt}</span>` : ''];
     return `<div class="ex-meta">${bits.join('')}</div>${why.length ? `<div class="why-line">A bit less than last time, but ${why.join(', and ')}. That’s normal.</div>` : ''}${ex.easy ? '<div class="easy-note">Taking it easy. Next time you’ll be compared with your last normal session.</div>' : ''}`;
   }
   const isNum = (v) => typeof v === 'number' && !Number.isNaN(v);
@@ -572,7 +607,7 @@
           </div>
         </div>
         ${exMeta(workout, ex, exIndex, last)}
-        ${last && last.sets.length ? `<div class="last-time">Last${ex.easy ? ' normal' : ''} · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')} ${unitLabel()}</div>` : ''}
+        ${last && last.sets.length ? `<div class="last-time">Last${ex.easy ? ' normal' : ''} · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')} ${unitLabel()}${lastRest(last)}</div>` : ''}
         ${targetHTML(workout, ex, exIndex, last, stuck[ex.name])}
         ${last && last.note && !ex.note ? `<div class="last-note">📝 Last note: ${esc(last.note)}</div>` : ''}
         ${ex.note || openNotes.has(`${workout.id}:${exIndex}`) ? `
@@ -699,6 +734,7 @@
     const set = ex.sets[setIndex];
     const goalsBefore = goalsHit(workout).length;
     set.done = !set.done;
+    stampSet(workout, set);
     if (set.done) buzz(50); // haptic feedback on completing a set
     const exDone = ex.sets.every(s => s.done);
     const toggled = set.done ? `${exIndex}:${setIndex}` : null;
@@ -2988,7 +3024,7 @@
         const ex = editable.exercises[+el.dataset.ex];
         const allDone = ex.sets.length && ex.sets.every(s => s.done);
         const goalsBefore = goalsHit(editable).length;
-        ex.sets.forEach(s => s.done = !allDone);
+        ex.sets.forEach(s => { if (s.done !== !allDone) { s.done = !allDone; stampSet(editable, s); } });
         if (!allDone) buzz(60);
         lockGhost(editable);
         const ghostBeaten = withBattle(() => {
