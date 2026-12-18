@@ -328,7 +328,7 @@
     Store.upsertWorkout(workout);
     buzz(15);
     render();
-    if (ex.easy) Buddy.react('cheer', pickOne(BUDDY_LINES.easy));
+    if (ex.easy && !workout.done) Buddy.react('cheer', pickOne(BUDDY_LINES.easy));
   }
   // The whole workout: every exercise in it, and any you add later.
   function toggleEasyDay(workout) {
@@ -338,11 +338,12 @@
     Store.upsertWorkout(workout);
     buzz(15);
     render();
-    if (workout.easy) Buddy.react('cheer', pickOne(BUDDY_LINES.easy));
+    if (workout.easy && !workout.done) Buddy.react('cheer', pickOne(BUDDY_LINES.easy));
   }
   const easyDaySwitch = (w) => !detailOn() ? '' : `
     <button class="easy-day ${w.easy ? 'on' : ''}" data-action="easy-day" aria-pressed="${!!w.easy}">
-      <span class="ed-knob"></span><span><b>Easy day</b><small>${w.easy ? 'Lighter numbers, and next time compares with your last normal day' : 'Taking it lighter today? Turn this on'}</small></span>
+      <span class="ed-knob"></span><span><b>Easy day</b><small>${w.done ? (w.easy ? 'Next time compares with your last normal day' : 'Was this a lighter day? Turn this on')
+        : w.easy ? 'Lighter numbers, and next time compares with your last normal day' : 'Taking it lighter today? Turn this on'}</small></span>
     </button>`;
   // ---------- Time per exercise ----------
   // Ticking a set in a live workout notes the time on it (set.at), whether
@@ -412,14 +413,14 @@
   // The small line of details under an exercise's name.
   function exMeta(workout, ex, exIndex, last) {
     if (!detailOn()) return '';
-    const pos = exIndex + 1, n = workout.exercises.length;
-    const order = last && last.pos !== pos ? `${ordinal(pos)} today · ${ordinal(last.pos)} last time`
-      : last ? `${ordinal(pos)}, same as last time` : n > 1 ? `${ordinal(pos)} today` : '';
+    const pos = exIndex + 1, n = workout.exercises.length, now = workout.done ? 'this time' : 'today';
+    const order = last && last.pos !== pos ? `${ordinal(pos)} ${now} · ${ordinal(last.pos)} last time`
+      : last ? `${ordinal(pos)}, same as last time` : n > 1 ? `${ordinal(pos)} ${now}` : '';
     const why = lowerReasons(workout, ex, exIndex, last);
     const t = exTiming(workout, ex), tt = t && timingText(t);
     const bits = [order ? `<span class="ex-tag ${last && pos > last.pos ? 'later' : ''}">🔢 ${order}</span>` : '', `<button class="ex-tag easy-chip ${ex.easy ? 'on' : ''}" data-action="toggle-easy" data-ex="${exIndex}" aria-pressed="${!!ex.easy}">🌿 ${ex.easy ? 'Easy' : 'Normal'}</button>`,
       tt ? `<span class="ex-tag">⏱ ${tt}</span>` : ''];
-    return `<div class="ex-meta">${bits.join('')}</div>${why.length ? `<div class="why-line">A bit less than last time, but ${why.join(', and ')}. That’s normal.</div>` : ''}${ex.easy ? '<div class="easy-note">Taking it easy. Next time you’ll be compared with your last normal session.</div>' : ''}`;
+    return `<div class="ex-meta">${bits.join('')}</div>${why.length ? `<div class="why-line">A bit less than last time, but ${why.join(', and ')}. That’s normal.</div>` : ''}${ex.easy && !workout.done ? '<div class="easy-note">Taking it easy. Next time you’ll be compared with your last normal session.</div>' : ''}`;
   }
   const isNum = (v) => typeof v === 'number' && !Number.isNaN(v);
   // Did this set beat the same-numbered set from last time?

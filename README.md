@@ -34,6 +34,12 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   Leh (430 km). Each session plays the ride through changing scenery, with
   a postcard at every stop, small surprises in between, and treadmill
   incline added up as metres climbed
+- Detailed tracking (Settings, off by default, so a beginner sees none of
+  it): mark a workout or one exercise as an easy day so it never becomes
+  the number to beat, see which place each exercise had in the workout,
+  and how long each exercise took and how long you rested between sets.
+  When a lift comes out lower, it says whether a later slot or shorter
+  rests explain it
 - Live workout timer, notes per exercise, kg or lb
 - Routines: save a workout once, start it with one tap
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
