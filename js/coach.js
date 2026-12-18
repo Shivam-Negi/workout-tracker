@@ -117,12 +117,12 @@ const Coach = (() => {
   // { exercise: { sessions, top, reps, est } } for lifts that haven't moved
   // in the last four or more sessions. `since` = { exercise: date } makes it
   // start counting afresh after that day (you changed something, or said
-  // "not now"). Planned light days and long breaks don't count against you.
+  // "not now"). Planned light days, easy days and long breaks don't count against you.
   function plateaus(workouts, { today, since = {} }) {
     const run = {};
     const byDate = workouts.filter(w => w.date <= today).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt || 0) - (b.createdAt || 0)));
     for (const w of byDate) for (const ex of w.exercises) {
-      if (ex.target === 'light' || (since[ex.name] && w.date <= since[ex.name])) continue;
+      if (ex.target === 'light' || ex.easy || (since[ex.name] && w.date <= since[ex.name])) continue;
       const m = measure(ex.sets);
       if (!m) continue;
       const r = run[ex.name];

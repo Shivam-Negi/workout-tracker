@@ -284,13 +284,85 @@
     for (const w of pool) {
       if (w.id === workout.id || w.date > workout.date) continue;
       const ex = w.exercises.find(e => e.name === name);
-      if (!ex || ex.target === 'light') continue; // a planned light day isn't the one to beat
+      if (!ex || isEasy(ex)) continue; // a planned light day or an easy day isn't the one to beat
       if (!best || w.date > best.w.date || (w.date === best.w.date && w.createdAt > best.w.createdAt)) best = { w, ex };
     }
     if (!best) return null;
     return { date: best.w.date, sets: best.ex.sets.filter(s => s.reps || s.weight), note: best.ex.note || '' };
   }
   const weightStep = () => unitLabel() === 'lb' ? 5 : 2.5;
+
+  // ---------- Detailed tracking (Settings, off by default) ----------
+  // Easy days, exercise order and time per exercise, for people who want
+  // the extra detail. Off, the app looks exactly as it always has.
+  const detailOn = () => !!Store.getSettings().detailed;
+  // An easy exercise is never the one to beat: suggestions, the ghost and
+  // plateaus all look past it to your last normal session. The plateau
+  // alert's "lighter day" (target 'light') works the same way.
+  const isEasy = (ex) => !!ex.easy || ex.target === 'light';
+  // About 88% of last time's weight, rounded down to a plate step. Sets
+  // without a weight get fewer reps instead.
+  function easySets(last) {
+    const step = weightStep();
+    return last.sets.map(s => {
+      const w = Number(s.weight) || 0, r = Number(s.reps) || 0;
+      return w > 0 ? { reps: s.reps, weight: Math.max(step, Math.floor(w * 0.88 / step) * step) } : { reps: r ? Math.max(1, Math.round(r * 0.75)) : s.reps, weight: s.weight };
+    });
+  }
+  // Mark an exercise easy (or normal again). Sets you haven't ticked and
+  // haven't changed move to the easier numbers, and back.
+  function setEasy(workout, ex, on) {
+    const last = lastTimeFor(ex.name, workout, finishedWorkouts());
+    if (!!ex.easy === on) return;
+    if (on) ex.easy = true; else delete ex.easy;
+    if (workout.done || !last || !last.sets.length) return; // a past workout keeps the numbers you logged
+    const from = on ? last.sets : easySets(last), to = on ? easySets(last) : last.sets;
+    ex.sets.forEach((s, i) => {
+      if (s.done || !from[i] || !to[i]) return;
+      if (String(s.reps) === String(from[i].reps) && String(s.weight) === String(from[i].weight)) Object.assign(s, { reps: to[i].reps, weight: to[i].weight });
+    });
+  }
+  function toggleEasy(workout, exIndex) {
+    const ex = workout.exercises[exIndex];
+    setEasy(workout, ex, !ex.easy);
+    Store.upsertWorkout(workout);
+    buzz(15);
+    render();
+    if (ex.easy) Buddy.react('cheer', pickOne(BUDDY_LINES.easy));
+  }
+  // The whole workout: every exercise in it, and any you add later.
+  function toggleEasyDay(workout) {
+    workout.easy = !workout.easy;
+    if (!workout.easy) delete workout.easy;
+    workout.exercises.forEach(ex => setEasy(workout, ex, !!workout.easy));
+    Store.upsertWorkout(workout);
+    buzz(15);
+    render();
+    if (workout.easy) Buddy.react('cheer', pickOne(BUDDY_LINES.easy));
+  }
+  const easyDaySwitch = (w) => !detailOn() ? '' : `
+    <button class="easy-day ${w.easy ? 'on' : ''}" data-action="easy-day" aria-pressed="${!!w.easy}">
+      <span class="ed-knob"></span><span><b>Easy day</b><small>${w.easy ? 'Lighter numbers, and next time compares with your last normal day' : 'Taking it lighter today? Turn this on'}</small></span>
+    </button>`;
+  // What detailed tracking knows about one exercise in one workout, as
+  // short phrases for History and chart tooltips.
+  function sessionBits(w, i) {
+    const ex = w.exercises[i];
+    if (!ex) return [];
+    return [isEasy(ex) ? 'easy' : ''].filter(Boolean);
+  }
+  // History: the same details, read-only.
+  function histMeta(w, ex) {
+    if (!detailOn()) return '';
+    const bits = sessionBits(w, w.exercises.indexOf(ex));
+    return bits.length ? `<div class="hist-meta">${bits.map(b => b === 'easy' ? '🌿 Easy' : b).join(' · ')}</div>` : '';
+  }
+  // The small line of details under an exercise's name.
+  function exMeta(workout, ex, exIndex) {
+    if (!detailOn()) return '';
+    const bits = [`<button class="ex-tag easy-chip ${ex.easy ? 'on' : ''}" data-action="toggle-easy" data-ex="${exIndex}" aria-pressed="${!!ex.easy}">🌿 ${ex.easy ? 'Easy' : 'Normal'}</button>`];
+    return `<div class="ex-meta">${bits.join('')}</div>${ex.easy ? '<div class="easy-note">Taking it easy. Next time you’ll be compared with your last normal session.</div>' : ''}`;
+  }
   const isNum = (v) => typeof v === 'number' && !Number.isNaN(v);
   // Did this set beat the same-numbered set from last time?
   function beatsLast(set, prev) {
@@ -335,7 +407,7 @@
   // until you start ticking that exercise's sets.
   function targetHTML(workout, ex, exIndex, last, stuck) {
     const active = Store.getActiveWorkout();
-    if (!active || active.id !== workout.id || ex.sets.some(s => s.done)) return '';
+    if (!active || active.id !== workout.id || ex.sets.some(s => s.done) || ex.easy) return '';
     const plans = stuck && last ? shakeUpPlans(stuck, last) : targetPlans(last);
     if (!plans.length) return '';
     return `
@@ -476,7 +548,8 @@
             <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
           </div>
         </div>
-        ${last && last.sets.length ? `<div class="last-time">Last · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')} ${unitLabel()}</div>` : ''}
+        ${exMeta(workout, ex, exIndex)}
+        ${last && last.sets.length ? `<div class="last-time">Last${ex.easy ? ' normal' : ''} · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')} ${unitLabel()}</div>` : ''}
         ${targetHTML(workout, ex, exIndex, last, stuck[ex.name])}
         ${last && last.note && !ex.note ? `<div class="last-note">📝 Last note: ${esc(last.note)}</div>` : ''}
         ${ex.note || openNotes.has(`${workout.id}:${exIndex}`) ? `
@@ -524,7 +597,9 @@
   function addExerciseToWorkout(name, muscle) {
     const w = editableWorkout();
     if (!w) return;
-    w.exercises.push({ name, muscle: muscle || 'Other', sets: prefillSets(name, w) });
+    const ex = { name, muscle: muscle || 'Other', sets: prefillSets(name, w) };
+    if (w.easy) setEasy(w, ex, true);
+    w.exercises.push(ex);
     Store.upsertWorkout(w);
     render();
     const blocks = app.querySelectorAll('.exercise-block');
@@ -1728,6 +1803,7 @@
           <button class="btn primary" data-action="finish-workout" style="margin-left:10px">Finish</button>
         </div>
         ${bodyweightField(active)}
+        ${easyDaySwitch(active)}
         ${exerciseBlocks(active)}
         ${addExerciseButton()}
       </div>
@@ -1751,6 +1827,7 @@
         <label>Date</label>
         <input type="date" value="${w.date}" data-action="edit-date" style="margin-bottom:12px" />
         ${bodyweightField(w)}
+        ${easyDaySwitch(w)}
         ${exerciseBlocks(w)}
         ${addExerciseButton()}
       </div>
@@ -1830,10 +1907,11 @@
         ? list.map(w => `
           <div class="card">
             <div class="date">${esc(workoutTitle(w))}</div>
-            <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}${workoutDuration(w) ? ' · ⏱ ' + fmtMinutes(workoutDuration(w)) : ''}${w.bodyweight ? ` · ⚖️ ${w.bodyweight} ${unitLabel()}` : ''}</div>
+            <div class="summary" style="margin-bottom:8px">${(w.name && w.name.trim()) ? fmtDate(w.date) + ' · ' : ''}${workoutSummary(w)}${w.easy && detailOn() ? ' · 🌿 Easy day' : ''}${workoutDuration(w) ? ' · ⏱ ' + fmtMinutes(workoutDuration(w)) : ''}${w.bodyweight ? ` · ⚖️ ${w.bodyweight} ${unitLabel()}` : ''}</div>
             ${w.exercises.map(ex => `
               <div class="exercise-block">
                 <strong>${muscleDot(exMuscle(ex))}${esc(ex.name)}</strong>
+                ${histMeta(w, ex)}
                 ${ex.note ? `<div class="hist-note">📝 ${esc(ex.note)}</div>` : ''}
                 <div class="muted" style="font-size:13px; margin-top:4px">
                   ${ex.sets.map((s, i) => `${i + 1}: ${s.reps || 0}×${s.weight || 0}`).join(' &nbsp; ') || 'no sets'}${ex.sets.some(s => s.weight) ? ` <span class="unit">${unitLabel()}</span>` : ''}
@@ -1939,7 +2017,8 @@
           best = Math.max(best, s.weight || 0);
           bestE = Math.max(bestE, e1rm(s));
         }
-        if (best > 0) out.push({ date: w.date, value: best, e1rm: bestE, light: w.exercises.some(ex => ex.name === metric && ex.target === 'light') });
+        const i = w.exercises.findIndex(ex => ex.name === metric);
+        if (best > 0) out.push({ date: w.date, value: best, e1rm: bestE, light: w.exercises.some(ex => ex.name === metric && isEasy(ex)), tip: sessionBits(w, i).join(' · ') });
       }
     }
     return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -1959,14 +2038,19 @@
     const buckets = new Map();
     for (const pt of raw) {
       const { key, label } = bucketKeyLabel(pt.date, gran);
-      if (!buckets.has(key)) buckets.set(key, { label, values: [], e: [] });
-      buckets.get(key).values.push(pt.value);
-      buckets.get(key).e.push(pt.e1rm || 0);
+      if (!buckets.has(key)) buckets.set(key, { label, values: [], e: [], easy: true, tips: [] });
+      const b = buckets.get(key);
+      b.values.push(pt.value);
+      b.e.push(pt.e1rm || 0);
+      b.easy = b.easy && !!pt.light;
+      if (pt.tip) b.tips.push(pt.tip);
     }
     return [...buckets.keys()].sort().map(k => {
       const b = buckets.get(k);
       const v = isBw ? b.values.reduce((a, c) => a + c, 0) / b.values.length : Math.max(...b.values);
-      return { label: b.label, value: Math.round(v * 10) / 10, e1rm: isBw ? 0 : Math.round(Math.max(...b.e) * 2) / 2 };
+      // Detailed tracking: easy sessions show as hollow dots, with their details in the tooltip.
+      const extra = !isBw && detailOn() ? { easy: b.easy, tip: gran === 'day' && b.tips.length === 1 ? `${b.label} · ${b.tips[0]}` : b.easy ? `${b.label} · easy` : undefined } : {};
+      return { label: b.label, value: Math.round(v * 10) / 10, e1rm: isBw ? 0 : Math.round(Math.max(...b.e) * 2) / 2, ...extra };
     });
   }
 
@@ -2007,7 +2091,7 @@
     const isPR = points.map((p, i) => { const pr = i > 0 && p.value > runMax; runMax = Math.max(runMax, p.value); return pr; });
     const dots = points.map((p, i) => markPRs && isPR[i]
       ? `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="5" class="chart-dot pr"/>`
-      : `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="3.5" class="chart-dot"/>`).join('');
+      : `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="3.5" class="chart-dot${p.easy ? ' easy' : ''}"/>`).join('');
     const step = Math.max(1, Math.ceil(points.length / 5));
     // The last point is always labelled, so skip one that would touch it.
     const lastI = points.length - 1;
@@ -2056,22 +2140,27 @@
     const isBw = progressMetric === 'bodyweight';
     const showE1rm = !isBw && showE1rmLine;
     let summary = '';
+    // Detailed tracking: an easy day doesn't set the headline. It shows
+    // your latest normal session (if there is one) and says so.
+    const normal = points.filter(p => !p.easy);
+    const head = normal.length ? normal : points;
     if (points.length) {
-      const cur = points[points.length - 1].value;
-      const delta = Math.round((cur - points[0].value) * 10) / 10;
+      const cur = head[head.length - 1].value;
+      const delta = Math.round((cur - head[0].value) * 10) / 10;
       const up = delta >= 0;
-      const curE = points[points.length - 1].e1rm;
+      const curE = head[head.length - 1].e1rm;
       summary = `
         <div class="chart-summary">
           <span class="chart-cur">${cur}<small class="unit"> ${unitLabel()}</small></span>
-          ${points.length > 1 ? `<span class="chart-delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${Math.abs(delta)} <span class="muted">since start</span></span>` : ''}
+          ${head.length > 1 ? `<span class="chart-delta ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${Math.abs(delta)} <span class="muted">since start</span></span>` : ''}
           ${!isBw && curE ? `<span class="chart-e1rm-now muted">1RM ≈ ${curE}</span>` : ''}
-        </div>`;
+        </div>${points[points.length - 1].easy && normal.length ? '<div class="chart-easy-note muted">Your last normal session. Easy days are the hollow dots.</div>' : ''}`;
     }
     const legend = !isBw && points.length ? `
       <div class="chart-legend">
         <span><i class="lg-line"></i>Best weight</span>
         <span><i class="lg-pr"></i>PR</span>
+        ${points.some(p => p.easy) ? '<span><i class="lg-easy"></i>Easy</span>' : ''}
         <button class="chip small ${showE1rm ? 'sel' : ''}" data-action="toggle-e1rm">Est. 1RM</button>
       </div>` : '';
     return summary + lineChartSVG(points, { showE1rm, markPRs: !isBw, goal: isBw ? 0 : getGoals()[progressMetric]?.target })
@@ -2573,6 +2662,14 @@
       </div>
 
       <div class="card">
+        <h2>Detailed tracking</h2>
+        <p class="muted" style="font-size:13px; margin-top:0">For when you want more than sets and reps: mark easy days so they’re never the number to beat, see the order you did each exercise in, and how long each one took.</p>
+        <div class="seg-group" style="margin:0">
+          ${[['1', 'On'], ['0', 'Off']].map(([v, l]) => `<button class="seg ${detailOn() === (v === '1') ? 'on' : ''}" data-action="set-detailed" data-on="${v}">${l}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="card">
         <h2>Units</h2>
         <div class="seg-group" style="margin:0">
           ${['kg', 'lb'].map(u => `<button class="seg ${unitLabel() === u ? 'on' : ''}" data-action="set-unit" data-unit="${u}">${u}</button>`).join('')}
@@ -2856,6 +2953,8 @@
       case 'remove-set': removeSet(editable, +el.dataset.ex, +el.dataset.si); break;
       case 'toggle-set-done': toggleSetDone(editable, +el.dataset.ex, +el.dataset.si); break;
       case 'use-target': useTarget(editable, +el.dataset.ex, el.dataset.kind); break;
+      case 'toggle-easy': toggleEasy(editable, +el.dataset.ex); break;
+      case 'easy-day': toggleEasyDay(editable); break;
       case 'step':
         // Pointer presses are handled in pointerdown (with hold-to-repeat);
         // only keyboard "clicks" (detail 0) step here.
@@ -3004,6 +3103,7 @@
 
       // ---- Settings ----
       case 'set-unit': changeUnit(el.dataset.unit); break;
+      case 'set-detailed': Store.setSetting('detailed', el.dataset.on === '1'); buzz(10); render(); break;
       case 'buddy-setting': {
         const idx = +el.dataset.idx;
         const value = { buddy: idx === 0, buddyQuiet: idx === 1, buddyTipsOn: idx === 0 }[el.dataset.key];
@@ -3568,6 +3668,7 @@
     finish: ['Workout complete! 🎉', 'You did it! Dance break! 🕺', 'Another one in the books!'],
     beat: ['Beat last time! ▲', 'Stronger than last time! 📈', 'Progress! ▲', 'That’s a step up! 💪'],
     beatAll: ['Beat last time on EVERY set! 🔥', 'Every set better than last time! 🚀'],
+    easy: ['Easy does it. Good recovery is part of the plan 🌿', 'Lighter today, stronger next time 🌿', 'Smart call. Next time we go for it! 🌿'],
     target: ['Target set: {t}. Let’s go! 🎯', '{t} today? You’ve got this! 💪', 'Locked in: {t} 🎯'],
     light: ['Light and easy today. That’s how you come back stronger 🌱', 'Easy does it! Recovery is training too 🌱'],
     range: ['New rep range, new challenge! 🔨', 'Let’s surprise those muscles! 🔨'],
