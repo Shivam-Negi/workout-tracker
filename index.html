@@ -73,9 +73,31 @@
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./service-worker.js')
-          .then(reg => console.log('[app] service worker registered:', reg.scope))
+          .then(reg => {
+            console.log('[app] service worker registered:', reg.scope);
+            // An installed app on iPhone is resumed, not reloaded, when you
+            // switch back to it, so the browser never looks for a new
+            // version. Look each time the app comes back (at most once a minute).
+            let lastCheck = Date.now();
+            document.addEventListener('visibilitychange', () => {
+              if (document.visibilityState !== 'visible' || Date.now() - lastCheck < 60e3) return;
+              lastCheck = Date.now();
+              reg.update().catch(() => {});
+            });
+          })
           .catch(err => console.error('[app] SW registration failed:', err));
       });
+      // A new version took over: reload once so this page runs it too.
+      // (Not on the very first install, when there was no old version.)
+      // Everything you've logged is already saved, so a reload loses nothing.
+      if (navigator.serviceWorker.controller) {
+        let reloading = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (reloading) return;
+          reloading = true;
+          location.reload();
+        });
+      }
     }
   </script>
 </body>

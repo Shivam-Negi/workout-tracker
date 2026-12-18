@@ -10,7 +10,7 @@
    Bump CACHE_VERSION whenever you change any cached file, so the old
    cache is thrown away and users get the new version.
 ================================================================== */
-const CACHE_VERSION = 'v52';
+const CACHE_VERSION = 'v53';
 const CACHE_NAME = `workout-tracker-${CACHE_VERSION}`;
 
 // The "app shell": the minimum set of files needed to boot offline.
@@ -44,7 +44,11 @@ const APP_SHELL = [
 // ---- install: pre-cache the app shell ----
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL))
+    // cache: 'reload' goes to the network, past the browser's own HTTP cache.
+    // Without it, a file fetched in the last few minutes (GitHub Pages lets
+    // browsers keep files for 10) could be the OLD one, and it would then
+    // sit in the new version's cache until the next release.
+    caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL.map(url => new Request(url, { cache: 'reload' }))))
   );
   self.skipWaiting(); // activate the new SW immediately
 });
