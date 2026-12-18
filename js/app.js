@@ -288,7 +288,7 @@
       if (!best || w.date > best.w.date || (w.date === best.w.date && w.createdAt > best.w.createdAt)) best = { w, ex };
     }
     if (!best) return null;
-    return { date: best.w.date, sets: best.ex.sets.filter(s => s.reps || s.weight), note: best.ex.note || '' };
+    return { date: best.w.date, sets: best.ex.sets.filter(s => s.reps || s.weight), note: best.ex.note || '', pos: best.w.exercises.indexOf(best.ex) + 1, w: best.w, ex: best.ex };
   }
   const weightStep = () => unitLabel() === 'lb' ? 5 : 2.5;
 
@@ -344,12 +344,31 @@
     <button class="easy-day ${w.easy ? 'on' : ''}" data-action="easy-day" aria-pressed="${!!w.easy}">
       <span class="ed-knob"></span><span><b>Easy day</b><small>${w.easy ? 'Lighter numbers, and next time compares with your last normal day' : 'Taking it lighter today? Turn this on'}</small></span>
     </button>`;
+  // 1 → "1st", 2 → "2nd", 12 → "12th"
+  const ordinal = (n) => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   // What detailed tracking knows about one exercise in one workout, as
   // short phrases for History and chart tooltips.
   function sessionBits(w, i) {
     const ex = w.exercises[i];
     if (!ex) return [];
-    return [isEasy(ex) ? 'easy' : ''].filter(Boolean);
+    return [w.exercises.length > 1 ? `${ordinal(i + 1)} of ${w.exercises.length}` : '', isEasy(ex) ? 'easy' : ''].filter(Boolean);
+  }
+  // How much of an exercise you've logged: weight × reps, or just reps
+  // when there's no weight. Compared over the same number of sets.
+  function workDone(sets, n) {
+    const ss = sets.filter(s => s.reps || s.weight).slice(0, n);
+    const kg = ss.reduce((a, s) => a + (Number(s.reps) || 0) * (Number(s.weight) || 0), 0);
+    return kg || ss.reduce((a, s) => a + (Number(s.reps) || 0), 0);
+  }
+  // Once an exercise is logged and came out lower than last time, the
+  // reasons detailed tracking can see. Empty when it went fine.
+  function lowerReasons(workout, ex, exIndex, last) {
+    if (!last || !last.sets.length || isEasy(ex)) return [];
+    const logged = (workout.done ? ex.sets.filter(s => s.reps || s.weight) : ex.sets.filter(s => s.done));
+    if (!logged.length || workDone(logged, logged.length) >= workDone(last.sets, logged.length)) return [];
+    const out = [];
+    if (exIndex + 1 > last.pos) out.push(`you did it ${ordinal(exIndex + 1)} instead of ${ordinal(last.pos)}`);
+    return out;
   }
   // History: the same details, read-only.
   function histMeta(w, ex) {
@@ -358,10 +377,14 @@
     return bits.length ? `<div class="hist-meta">${bits.map(b => b === 'easy' ? '🌿 Easy' : b).join(' · ')}</div>` : '';
   }
   // The small line of details under an exercise's name.
-  function exMeta(workout, ex, exIndex) {
+  function exMeta(workout, ex, exIndex, last) {
     if (!detailOn()) return '';
-    const bits = [`<button class="ex-tag easy-chip ${ex.easy ? 'on' : ''}" data-action="toggle-easy" data-ex="${exIndex}" aria-pressed="${!!ex.easy}">🌿 ${ex.easy ? 'Easy' : 'Normal'}</button>`];
-    return `<div class="ex-meta">${bits.join('')}</div>${ex.easy ? '<div class="easy-note">Taking it easy. Next time you’ll be compared with your last normal session.</div>' : ''}`;
+    const pos = exIndex + 1, n = workout.exercises.length;
+    const order = last && last.pos !== pos ? `${ordinal(pos)} today · ${ordinal(last.pos)} last time`
+      : last ? `${ordinal(pos)}, same as last time` : n > 1 ? `${ordinal(pos)} today` : '';
+    const why = lowerReasons(workout, ex, exIndex, last);
+    const bits = [order ? `<span class="ex-tag ${last && pos > last.pos ? 'later' : ''}">🔢 ${order}</span>` : '', `<button class="ex-tag easy-chip ${ex.easy ? 'on' : ''}" data-action="toggle-easy" data-ex="${exIndex}" aria-pressed="${!!ex.easy}">🌿 ${ex.easy ? 'Easy' : 'Normal'}</button>`];
+    return `<div class="ex-meta">${bits.join('')}</div>${why.length ? `<div class="why-line">A bit less than last time, but ${why.join(', and ')}. That’s normal.</div>` : ''}${ex.easy ? '<div class="easy-note">Taking it easy. Next time you’ll be compared with your last normal session.</div>' : ''}`;
   }
   const isNum = (v) => typeof v === 'number' && !Number.isNaN(v);
   // Did this set beat the same-numbered set from last time?
@@ -548,7 +571,7 @@
             <button class="icon" data-action="remove-exercise" data-ex="${exIndex}" aria-label="Remove exercise">✕</button>
           </div>
         </div>
-        ${exMeta(workout, ex, exIndex)}
+        ${exMeta(workout, ex, exIndex, last)}
         ${last && last.sets.length ? `<div class="last-time">Last${ex.easy ? ' normal' : ''} · ${fmtDate(last.date)}: ${last.sets.map(fmtSet).join(' · ')} ${unitLabel()}</div>` : ''}
         ${targetHTML(workout, ex, exIndex, last, stuck[ex.name])}
         ${last && last.note && !ex.note ? `<div class="last-note">📝 Last note: ${esc(last.note)}</div>` : ''}
