@@ -632,9 +632,16 @@ html[data-dir=back]::view-transition-new(main) { animation-name: vt-in-left; }
    Routines
 ------------------------------------------------------------------ */
 .routine-row {
-  display: flex; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch;
-  margin: 0 -16px; padding: 2px 16px 6px; scroll-snap-type: x mandatory;
+  display: flex; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  margin: 0 -16px; padding: 2px 0 6px 16px; scroll-snap-type: x mandatory;
+  /* Snap to the padding, not the edge: without this Safari snaps the first
+     card flush against the side of the card. */
+  scroll-padding-inline: 16px;
 }
+.routine-row::-webkit-scrollbar { display: none; }
+/* The gap after the last card (16px with the 10px gap). A spacer, not
+   right padding, which some Safari versions drop in a scroller. */
+.routine-row::after { content: ''; flex: 0 0 6px; }
 .routine-card {
   flex: 0 0 140px; scroll-snap-align: start; text-align: left; font: inherit; color: var(--text);
   background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 22%, var(--surface-2)), var(--surface-2));
@@ -645,6 +652,19 @@ html[data-dir=back]::view-transition-new(main) { animation-name: vt-in-left; }
 .routine-name { font-weight: 800; font-size: 16px; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .routine-dots { height: 10px; margin-bottom: 6px; }
 .routine-meta { font-size: 12px; color: var(--text-dim); }
+.routine-card { max-width: 220px; }
+.rp-head { display: flex; align-items: center; gap: 10px; font-size: 13px; margin: -4px 0 6px; }
+.rp-head .routine-dots { height: auto; margin: 0; flex: none; }
+.rp-note { font-size: 12.5px; margin: 0 0 10px; }
+.rp-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.rp-ex { display: flex; gap: 12px; align-items: flex-start; padding: 11px 14px; background: var(--surface-2); }
+.rp-ex + .rp-ex { border-top: 1px solid var(--border); }
+.rp-no { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--text-dim); background: var(--surface); }
+.rp-body { min-width: 0; }
+.rp-name { font-weight: 700; font-size: 15px; }
+.rp-sets { font-size: 13px; color: var(--text-dim); margin-top: 2px; }
+.rp-when { opacity: .8; }
+.rp-stuck { font-size: 11px; font-weight: 600; color: var(--text-dim); margin-left: 4px; }
 
 /* ------------------------------------------------------------------
    Trophies

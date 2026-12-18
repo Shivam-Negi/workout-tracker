@@ -1831,7 +1831,7 @@
       const routineCards = routines.map(r => {
         const muscles = [...new Set(r.exercises.map(ex => ex.muscle || Store.findExercise(ex.name)?.muscle || 'Other'))];
         return `
-          <button class="routine-card" data-action="start-routine" data-id="${r.id}">
+          <button class="routine-card" data-action="open-routine" data-id="${r.id}">
             <div class="routine-name">${esc(r.name)}</div>
             <div class="routine-dots">${muscles.map(muscleDot).join('')}</div>
             <div class="routine-meta">${r.exercises.length} exercise${r.exercises.length !== 1 ? 's' : ''}</div>
@@ -2934,16 +2934,7 @@
     switch (action) {
       // ---- Today ----
       case 'start-workout': Store.startWorkout(); render(); break;
-      case 'start-routine': {
-        // A routine remembers its exercises; the numbers come from the
-        // last time you did each one, so you're always building on it.
-        const w = Store.startFromRoutine(el.dataset.id);
-        if (w) {
-          w.exercises.forEach(ex => { const fresh = prefillSets(ex.name, w); if (fresh[0].reps || fresh[0].weight) ex.sets = fresh; });
-          Store.upsertWorkout(w);
-        }
-        buzz(30); render(); plateauHeadsUp(w); break;
-      }
+      case 'open-routine': openRoutine(el.dataset.id); break;
       case 'save-routine': {
         const w = Store.getWorkout(el.dataset.id);
         if (w) showSaveRoutine(w);
@@ -3527,6 +3518,67 @@
       },
     });
   }
+  // ---------- Routine details ----------
+  // Tapping a routine on Today shows what's in it first: each exercise
+  // with the sets you'd start with. Start is one more tap.
+  function startRoutine(id) {
+    // A routine remembers its exercises; the numbers come from the
+    // last time you did each one, so you're always building on it.
+    const w = Store.startFromRoutine(id);
+    if (w) {
+      w.exercises.forEach(ex => { const fresh = prefillSets(ex.name, w); if (fresh[0].reps || fresh[0].weight) ex.sets = fresh; });
+      Store.upsertWorkout(w);
+    }
+    buzz(30); render(); plateauHeadsUp(w);
+  }
+  function openRoutine(id) {
+    const r = Store.getRoutines().find(x => x.id === id);
+    if (!r) return;
+    const probe = { id: 'routine-preview', date: ymdLocal(new Date()), exercises: [] };
+    const pool = finishedWorkouts(), stuck = findPlateaus();
+    const lastDone = pool.filter(w => w.routineId === id).map(w => w.date).sort().pop();
+    let sets = 0;
+    const rows = r.exercises.map((ex, i) => {
+      const last = lastTimeFor(ex.name, probe, pool);
+      const start = last && last.sets.length ? last.sets : ex.sets.filter(s => s.reps || s.weight);
+      sets += start.length || ex.sets.length;
+      const muscle = ex.muscle || Store.findExercise(ex.name)?.muscle || 'Other';
+      const nums = !start.length ? '' : start.some(s => Number(s.weight)) ? `${start.map(fmtSet).join(' · ')} ${unitLabel()}` : `${start.map(s => s.reps || 0).join(' · ')} reps`;
+      const numsOrCount = start.length ? nums : `${ex.sets.length} set${ex.sets.length !== 1 ? 's' : ''}`;
+      return `
+        <li class="rp-ex">
+          <span class="rp-no">${i + 1}</span>
+          <div class="rp-body">
+            <div class="rp-name">${muscleDot(muscle)}${esc(ex.name)}${stuck[ex.name] ? ' <span class="rp-stuck">🧱 stuck</span>' : ''}</div>
+            <div class="rp-sets">${numsOrCount}${last ? ` <span class="rp-when">· ${shortDate(last.date)}</span>` : ''}</div>
+          </div>
+        </li>`;
+    }).join('');
+    const muscles = [...new Set(r.exercises.map(ex => ex.muscle || Store.findExercise(ex.name)?.muscle || 'Other'))];
+    UI.sheet({
+      title: esc(r.name),
+      className: 'routine-sheet',
+      html: `
+        <div class="rp-head">
+          <span class="routine-dots">${muscles.map(muscleDot).join('')}</span>
+          <span class="muted">${r.exercises.length} exercise${r.exercises.length !== 1 ? 's' : ''} · ${sets} set${sets !== 1 ? 's' : ''}${lastDone ? ` · last done ${shortDate(lastDone)}` : ''}</span>
+        </div>
+        <p class="rp-note muted">You’ll start with these numbers, from the last time you did each exercise.</p>
+        <ol class="rp-list">${rows}</ol>
+        <div class="sheet-actions">
+          <button class="btn ghost" data-rp="cancel">Not now</button>
+          <button class="btn primary" data-rp="start">Start workout</button>
+        </div>`,
+      onMount(el, api) {
+        el.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-rp]');
+          if (!b) return;
+          api.close();
+          if (b.dataset.rp === 'start') startRoutine(id);
+        });
+      },
+    });
+  }
   function showRenameRoutine(id) {
     const r = Store.getRoutines().find(x => x.id === id);
     if (!r) return;
@@ -3833,7 +3885,7 @@
           add('suggest', '.suggest-btn', 'Can’t decide? I’ll pick your most rested muscles and build the workout ✨');
           add('rest-map', '[data-action="body-mode"][data-mode="rest"]', 'See which muscles are rested and which need more time.');
           add('boss', '.boss-card', 'This week’s boss! Train to bring its health down ⚔️');
-          add('routines', '[data-action="start-routine"]', 'Your routines! One tap starts the whole workout.');
+          add('routines', '[data-action="open-routine"]', 'Your routines! Tap one to see what’s in it, then start.');
           add('ring', '.ring-wrap', 'Your weekly goal ring. Fill it up! Change the goal in Settings.');
           add('heatmap', '.bm-chip:not(.zero)', 'Tap a muscle to see what you trained for it this week.');
           add('backup', '[data-action="export"], [data-action="share-backup"]', 'Back up your data here — it only lives on this phone.');
