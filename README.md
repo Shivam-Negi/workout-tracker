@@ -41,7 +41,8 @@ Built as plain HTML/CSS/JS — no build step, no dependencies.
   When a lift comes out lower, it says whether a later slot or shorter
   rests explain it
 - Live workout timer, notes per exercise, kg or lb
-- Routines: save a workout once, start it with one tap
+- Routines: save a workout once; tap one to see its exercises and the
+  numbers you'll start with, then start it
 - Muscle heatmap: a body map shaded by sets per muscle over the last 7 days
 - Finish recap with PRs and trophies, shareable as an image
 - History calendar with muscle-coloured days, plus a year overview
