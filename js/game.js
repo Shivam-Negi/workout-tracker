@@ -142,7 +142,8 @@ const Game = (() => {
     const names = [...new Set(w.exercises.map(ex => ex.name))];
     if (!names.length) return null;
     const past = workouts
-      .filter(x => x.done && x.id !== w.id && inOrder(x, w) < 0 && x.exercises.some(ex => ex.sets.some(s => !isEmpty(s))))
+      // An easy day (detailed tracking) is never the ghost.
+      .filter(x => x.done && !x.easy && x.id !== w.id && inOrder(x, w) < 0 && x.exercises.some(ex => ex.sets.some(s => !isEmpty(s))))
       .sort(inOrder).reverse();
     const title = (x) => (x.name || '').trim().toLowerCase();
     return past.find(x => x.id === w.ghostId)
